@@ -1,0 +1,269 @@
+diff --git a/environment/app/pipeline.py b/environment/app/pipeline.py
+index d93b00d..02fd978 100644
+--- a/environment/app/pipeline.py
++++ b/environment/app/pipeline.py
+@@ -1,74 +1,224 @@
+-"""Baseline commerce event pipeline (intentionally incomplete).
++"""Alternative commerce pipeline: Decimal money, dataclass order state.
+ 
+-This starting point sums amounts with floats in arrival order. It does not
+-deduplicate deliveries, quarantine impossible transitions, apply a late
+-event watermark, or rebuild order state. The task is to replace it with a
+-deterministic reducer that satisfies instruction.md.
++Same contract as instruction.md, reached by a different route. Amounts go
++through Decimal with an explicit exponent check, accepted events are
++grouped per order before reduction, and daily buckets are accumulated in
++a plain dict keyed by ISO date.
+ """
++import hashlib
+ import json
+ import os
++from dataclasses import dataclass, field
++from datetime import datetime, timedelta, timezone
++from decimal import Decimal, InvalidOperation
++
++TYPES = ("order_created", "inventory_reserved", "payment_captured",
++         "shipment_dispatched", "refund_issued")
++MONEY = {"order_created", "payment_captured", "refund_issued"}
+ 
+ 
+ def parse_amount_cents(value):
+-    return int(round(float(value) * 100))
++    if not isinstance(value, str) or isinstance(value, bool):
++        raise ValueError("decimal string required")
++    text = value.strip()
++    if (not text or text.count(".") > 1 or text.startswith(".")
++            or text.endswith(".") or text.startswith("+")
++            or any(not (ch.isdigit() or ch in ".-") for ch in text)):
++        raise ValueError("not a plain decimal: %r" % value)
++    try:
++        amount = Decimal(text)
++    except InvalidOperation:
++        raise ValueError("not a decimal: %r" % value)
++    if not amount.is_finite():
++        raise ValueError("not finite")
++    exponent = amount.as_tuple().exponent
++    if exponent < -2:
++        raise ValueError("more than two decimal places")
++    cents = amount * 100
++    if cents != cents.to_integral_value():
++        raise ValueError("fractional cents")
++    return int(cents)
++
++
++@dataclass
++class Order:
++    total: int
++    captured: int = 0
++    refunded: int = 0
++    reserved: int = 0
++    shipped: bool = False
++
++    def as_dict(self):
++        if self.shipped:
++            status = "shipped"
++        elif self.refunded and self.refunded == self.captured:
++            status = "refunded"
++        elif self.refunded:
++            status = "partially_refunded"
++        elif self.captured == self.total:
++            status = "paid"
++        elif self.captured:
++            status = "partially_paid"
++        else:
++            status = "created"
++        return {
++            "status": status, "total_cents": self.total,
++            "captured_cents": self.captured, "refunded_cents": self.refunded,
++            "reserved_units": self.reserved, "shipped": self.shipped,
++        }
++
++
++def _moment(raw):
++    text = raw.strip()
++    if text.endswith("Z"):
++        text = text[:-1] + "+00:00"
++    parsed = datetime.fromisoformat(text)
++    if parsed.tzinfo is None:
++        parsed = parsed.replace(tzinfo=timezone.utc)
++    return parsed.astimezone(timezone.utc)
++
++
++def _check(event):
++    if not isinstance(event, dict):
++        return "missing_field", None
++    for name in ("event_id", "type", "order_id", "occurred_at", "currency"):
++        value = event.get(name)
++        if value is None or (isinstance(value, str) and value.strip() == ""):
++            return "missing_field", None
++    if event["type"] not in TYPES:
++        return "unknown_type", None
++    try:
++        moment = _moment(event["occurred_at"])
++    except Exception:
++        return "bad_timestamp", None
++    if event["currency"] != "USD":
++        return "unsupported_currency", None
++    info = {"moment": moment, "day": moment.date(), "cents": 0, "qty": 0}
++    if event["type"] in MONEY:
++        if event.get("amount") is None:
++            return "missing_field", None
++        try:
++            info["cents"] = parse_amount_cents(event["amount"])
++        except ValueError:
++            return "bad_amount", None
++        if info["cents"] <= 0:
++            return "non_positive_amount", None
++    if event["type"] == "inventory_reserved":
++        qty = event.get("quantity", 1)
++        if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1:
++            return "bad_quantity", None
++        info["qty"] = qty
++    return None, info
+ 
+ 
+ def run_pipeline(events):
+-    days = {}
++    seen = set()
++    duplicates = 0
++    quarantine = []
++    late = []
++    ready = []
++    high_water = None
+     for event in events:
+-        day = str(event.get("occurred_at", ""))[:10]
+-        bucket = days.setdefault(day, {
+-            "date": day, "orders": 0, "gross_cents": 0, "captured_cents": 0,
+-            "refunded_cents": 0, "net_cents": 0, "reserved_units": 0,
+-            "shipments": 0,
++        eid = event.get("event_id") if isinstance(event, dict) else None
++        if isinstance(eid, str) and eid.strip():
++            if eid in seen:
++                duplicates += 1
++                continue
++            seen.add(eid)
++        reason, info = _check(event)
++        if reason:
++            quarantine.append({"event_id": eid, "reason": reason})
++            continue
++        if high_water is not None and info["day"] < high_water - timedelta(days=2):
++            late.append(eid)
++            continue
++        high_water = info["day"] if high_water is None else max(high_water, info["day"])
++        ready.append((info["moment"], TYPES.index(event["type"]), eid, event, info))
++
++    ready.sort(key=lambda row: (row[0], row[1], row[2]))
++    orders = {}
++    buckets = {}
++    failures = []
++
++    def bucket(day):
++        return buckets.setdefault(day.isoformat(), {
++            "date": day.isoformat(), "orders": 0, "gross_cents": 0,
++            "captured_cents": 0, "refunded_cents": 0, "net_cents": 0,
++            "reserved_units": 0, "shipments": 0,
+         })
+-        amount = 0
+-        try:
+-            amount = parse_amount_cents(event.get("amount", "0"))
+-        except Exception:
+-            amount = 0
+-        kind = event.get("type")
++
++    for _moment_value, _prio, eid, event, info in ready:
++        kind = event["type"]
++        oid = event["order_id"]
+         if kind == "order_created":
+-            bucket["orders"] += 1
+-            bucket["gross_cents"] += amount
++            if oid in orders:
++                failures.append({"event_id": eid, "reason": "duplicate_order"})
++                continue
++            orders[oid] = Order(total=info["cents"])
++            day_bucket = bucket(info["day"])
++            day_bucket["orders"] += 1
++            day_bucket["gross_cents"] += info["cents"]
++            continue
++        order = orders.get(oid)
++        if order is None:
++            failures.append({"event_id": eid, "reason": "unknown_order"})
++            continue
++        if kind == "inventory_reserved" and order.shipped:
++            failures.append({"event_id": eid, "reason": "inventory_after_shipment"})
++        elif kind == "inventory_reserved":
++            order.reserved += info["qty"]
++            bucket(info["day"])["reserved_units"] += info["qty"]
++        elif kind == "payment_captured" and order.captured + info["cents"] > order.total:
++            failures.append({"event_id": eid, "reason": "overpayment"})
+         elif kind == "payment_captured":
+-            bucket["captured_cents"] += amount
++            order.captured += info["cents"]
++            bucket(info["day"])["captured_cents"] += info["cents"]
++        elif kind == "refund_issued" and order.refunded + info["cents"] > order.captured:
++            failures.append({"event_id": eid, "reason": "refund_exceeds_captured"})
+         elif kind == "refund_issued":
+-            bucket["refunded_cents"] += amount
+-        elif kind == "inventory_reserved":
+-            bucket["reserved_units"] += int(event.get("quantity", 1))
++            order.refunded += info["cents"]
++            bucket(info["day"])["refunded_cents"] += info["cents"]
++        elif kind == "shipment_dispatched" and order.shipped:
++            failures.append({"event_id": eid, "reason": "duplicate_shipment"})
++        elif kind == "shipment_dispatched" and order.captured < order.total:
++            failures.append({"event_id": eid, "reason": "shipment_before_paid"})
+         elif kind == "shipment_dispatched":
+-            bucket["shipments"] += 1
+-        bucket["net_cents"] = bucket["captured_cents"] - bucket["refunded_cents"]
+-    summary = [days[d] for d in sorted(days) if d]
++            order.shipped = True
++            bucket(info["day"])["shipments"] += 1
++
++    summary = []
++    checksums = {}
++    for day in sorted(buckets):
++        row = buckets[day]
++        row["net_cents"] = row["captured_cents"] - row["refunded_cents"]
++        summary.append(row)
++        checksums[day] = hashlib.sha256(
++            json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
++        ).hexdigest()
+     return {
+         "daily_summary": summary,
+-        "orders": {},
+-        "quarantine": [],
+-        "late_events": [],
+-        "duplicates": 0,
+-        "partition_checksums": {},
++        "orders": {oid: orders[oid].as_dict() for oid in sorted(orders)},
++        "quarantine": quarantine + failures,
++        "late_events": late,
++        "duplicates": duplicates,
++        "partition_checksums": checksums,
+     }
+ 
+ 
+ def process_file(input_path, output_dir):
+-    events = []
+     with open(input_path, encoding="utf-8") as fh:
+-        for line in fh:
+-            line = line.strip()
+-            if line:
+-                events.append(json.loads(line))
++        events = [json.loads(line) for line in fh if line.strip()]
+     result = run_pipeline(events)
+     os.makedirs(output_dir, exist_ok=True)
+-    outputs = {
++    files = {
+         "daily_summary.json": result["daily_summary"],
+         "order_states.json": result["orders"],
+         "quarantine.json": result["quarantine"],
+         "late_report.json": result["late_events"],
+         "partition_checksums.json": result["partition_checksums"],
+     }
+-    for name, payload in outputs.items():
++    for name in sorted(files):
+         with open(os.path.join(output_dir, name), "w", encoding="utf-8") as fh:
+-            json.dump(payload, fh, indent=2, sort_keys=True)
++            json.dump(files[name], fh, indent=2, sort_keys=True)
+             fh.write("\n")
+     return result
