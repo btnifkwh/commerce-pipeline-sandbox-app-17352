@@ -1,0 +1,19 @@
+services:
+  verify:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    network_mode: none
+    command: ["sh", "audit/verify_all.sh"]
+  solve:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    network_mode: none
+    # The solve service only mounts the task workspace and the solution
+    # directory. Tests, checkpoints and audit artifacts stay unmounted.
+    volumes:
+      - ./environment:/workspace/environment
+      - ./solution:/workspace/solution
+      - ./instruction.md:/workspace/instruction.md:ro
+    command: ["sh", "solution/solve.sh"]

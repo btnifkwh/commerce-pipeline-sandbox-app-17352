@@ -1,0 +1,33 @@
+name: commerce-pipeline-rebuild
+category: B4
+domain: commerce transactions
+difficulty: hard
+description: >-
+  Rebuild a commerce event pipeline that deduplicates repeat deliveries,
+  quarantines invalid and impossible events with reason codes, applies a
+  two day late event watermark, keeps money in exact integer cents, and
+  emits a deterministic daily summary with partition checksums.
+instruction: instruction.md
+environment:
+  workspace: environment
+  entrypoint: environment/app/pipeline.py
+  fixtures: environment/fixtures/events.jsonl
+solution:
+  solve: solution/solve.sh
+  reference_patch: solution/reference.patch
+  alt_impl_patch: solution/alt_impl.patch
+tests:
+  behavior: tests/test_outputs.py
+  anti_cheat: tests/test_anti_cheat.py
+verification:
+  entrypoint: audit/verify_all.sh
+  manifest: audit/SHA256SUMS
+milestones:
+  dag: milestones/DAG.json
+  checkpoints: milestones/checkpoints
+runtime:
+  language: python
+  python_version: "3.12.7"
+  dependencies: []
+  network: none
+  timeout_seconds: 600
