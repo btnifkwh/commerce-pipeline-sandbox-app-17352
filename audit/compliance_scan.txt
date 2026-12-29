@@ -1,0 +1,7 @@
+files_scanned: 46
+python_imports: app, hashlib, json, os, random, re, shutil, subprocess, sys, tempfile, unittest
+third_party_imports: none
+secret_assignments_found: 0
+spdx_inventory: MIT (package), PSF-2.0 (Python 3.12.7 standard library)
+copyleft_components: none
+compliance_scan: PASS

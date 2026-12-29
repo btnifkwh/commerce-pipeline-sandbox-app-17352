@@ -1,0 +1,8 @@
+{
+  "milestone_id": "m3",
+  "snapshot_sha256": "9af294b28b543ee5959e644b63d5b0c74e41c1bd498941e6ca45195ab95d7cd6",
+  "status": "complete",
+  "title": "Daily aggregation, partition checksums, replay, packaging",
+  "trace_rows": 2,
+  "wait_ms_total": 7300
+}

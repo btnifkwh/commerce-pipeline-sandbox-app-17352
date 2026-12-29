@@ -1,0 +1,129 @@
+{
+  "kill_rate": 1.0,
+  "killed": 30,
+  "mutants_total": 30,
+  "not_applied": [],
+  "results": [
+    {
+      "mutant": "cents_factor_10",
+      "status": "killed"
+    },
+    {
+      "mutant": "frac_not_padded",
+      "status": "killed"
+    },
+    {
+      "mutant": "sign_dropped",
+      "status": "killed"
+    },
+    {
+      "mutant": "float_amounts_accepted",
+      "status": "killed"
+    },
+    {
+      "mutant": "three_decimal_places",
+      "status": "killed"
+    },
+    {
+      "mutant": "dedupe_disabled",
+      "status": "killed"
+    },
+    {
+      "mutant": "duplicate_not_counted",
+      "status": "killed"
+    },
+    {
+      "mutant": "watermark_zero_days",
+      "status": "killed"
+    },
+    {
+      "mutant": "watermark_five_days",
+      "status": "killed"
+    },
+    {
+      "mutant": "watermark_inclusive",
+      "status": "killed"
+    },
+    {
+      "mutant": "late_still_applied",
+      "status": "killed"
+    },
+    {
+      "mutant": "currency_check_dropped",
+      "status": "killed"
+    },
+    {
+      "mutant": "unknown_type_accepted",
+      "status": "killed"
+    },
+    {
+      "mutant": "zero_amount_accepted",
+      "status": "killed"
+    },
+    {
+      "mutant": "quantity_zero_accepted",
+      "status": "killed"
+    },
+    {
+      "mutant": "priority_payment_before_order",
+      "status": "killed"
+    },
+    {
+      "mutant": "priority_refund_first",
+      "status": "killed"
+    },
+    {
+      "mutant": "reversed_event_time",
+      "status": "killed"
+    },
+    {
+      "mutant": "overpayment_allowed",
+      "status": "killed"
+    },
+    {
+      "mutant": "exact_payment_rejected",
+      "status": "killed"
+    },
+    {
+      "mutant": "refund_cap_dropped",
+      "status": "killed"
+    },
+    {
+      "mutant": "shipment_before_paid_allowed",
+      "status": "killed"
+    },
+    {
+      "mutant": "duplicate_shipment_allowed",
+      "status": "killed"
+    },
+    {
+      "mutant": "unknown_order_created",
+      "status": "killed"
+    },
+    {
+      "mutant": "duplicate_order_overwrites",
+      "status": "killed"
+    },
+    {
+      "mutant": "net_adds_refunds",
+      "status": "killed"
+    },
+    {
+      "mutant": "gross_counts_captures",
+      "status": "killed"
+    },
+    {
+      "mutant": "reserved_units_ignored",
+      "status": "killed"
+    },
+    {
+      "mutant": "shipped_status_lost",
+      "status": "killed"
+    },
+    {
+      "mutant": "checksum_not_canonical",
+      "status": "killed"
+    }
+  ],
+  "survived": []
+}

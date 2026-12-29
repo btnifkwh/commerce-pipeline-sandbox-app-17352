@@ -1,0 +1,3 @@
+{"mounted": ["instruction.md", "environment"], "network": "none", "step": "isolate", "unmounted": ["tests", "solution", "milestones", "audit"]}
+{"exit_code": 0, "stdout": "16 0 0 0", "step": "attempt_run"}
+{"exit_code": 1, "ran": ["Ran 29 tests"], "result": "FAILED (failures=17, errors=8)", "step": "score_after_attempt"}

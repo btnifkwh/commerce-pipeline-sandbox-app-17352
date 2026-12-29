@@ -1,0 +1,8 @@
+{
+  "milestone_id": "m1",
+  "snapshot_sha256": "eb650f5f873e9acd6fdc9f62d94e28a4c859e05c37818c248016f6566fc9da2f",
+  "status": "complete",
+  "title": "Event envelope, validation, integer cent money, fixtures",
+  "trace_rows": 2,
+  "wait_ms_total": 8000
+}
