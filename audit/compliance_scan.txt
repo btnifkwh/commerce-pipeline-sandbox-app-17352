@@ -1,4 +1,4 @@
-files_scanned: 73
+files_scanned: 72
 python_imports: app, argparse, ast, collections, dataclasses, datetime, difflib, hashlib, http, json, os, pg8000, random, re, redis, shutil, sqlite3, stat, subprocess, sys, tempfile, threading, time, unittest, urllib
 third_party_imports: none
 secret_assignments_found: 0

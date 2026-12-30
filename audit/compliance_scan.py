@@ -42,10 +42,17 @@ TRIAL_ARTIFACTS = ("model" + "_trial.py",
 def iter_files():
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = sorted(
-            d for d in dirnames if d not in (".git", "__pycache__"))
+            d for d in dirnames
+            if d not in (".git", "__pycache__", ".ruff_cache"))
         for name in sorted(filenames):
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, ROOT)
+            # The host live audit copy excludes version control
+            # metadata, including .gitignore.  Exclude it here as
+            # well so the scanned file count is identical in the
+            # shipped tree and the host copy.
+            if rel == ".gitignore":
+                continue
             yield rel, path
 
 

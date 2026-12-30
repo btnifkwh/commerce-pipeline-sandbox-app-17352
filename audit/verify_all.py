@@ -174,7 +174,8 @@ def maybe_reexec_normalized():
         shutil.copytree(
             ROOT, work,
             ignore=shutil.ignore_patterns(
-                ".git", "__pycache__", ".ruff_cache", "*.pyc"))
+                ".git", ".gitignore", "__pycache__",
+                ".ruff_cache", "*.pyc"))
         make_writable(work)
         if patch:
             # run_patch resolves the applier from ROOT, while the
