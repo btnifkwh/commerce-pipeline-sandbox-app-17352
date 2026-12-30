@@ -1,8 +1,12 @@
 {
+  "checkpoint_dir": "milestones/checkpoints/m1",
+  "input_tokens_total": 2660,
   "milestone_id": "m1",
-  "snapshot_sha256": "eb650f5f873e9acd6fdc9f62d94e28a4c859e05c37818c248016f6566fc9da2f",
+  "output_tokens_total": 8,
+  "snapshot_sha256": "16dccbb4a35b352e08bd9c904bde9891b30aaf6f22c6b2e51fa701d4d8160e0c",
   "status": "complete",
-  "title": "Event envelope, validation, integer cent money, fixtures",
-  "trace_rows": 2,
-  "wait_ms_total": 8000
+  "summary": "module surface and schema checks pass",
+  "title": "Multi module envelope, validation, money codec, schema, fixtures",
+  "trace_rows": 1,
+  "wait_ms_total": 102
 }

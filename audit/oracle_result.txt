@@ -1,6 +1,6 @@
 reference: solution/reference.patch applied to a clean copy
-suite: tests.test_outputs, 29 tests, exit_code 0
+suite: tests.test_outputs, 38 tests, exit_code 0
 result: OK
-anti_cheat: tests.test_anti_cheat, 4 tests, exit_code 0
+anti_cheat_and_infrastructure: 16 tests, exit_code 0
 anti_cheat_result: OK
 fixture: 12000 deliveries replayed, totals {"captured_cents": 20047218, "days": 16, "duplicates": 626, "gross_cents": 20047218, "late_events": 300, "net_cents": 19763140, "orders": 850, "quarantine": 115, "refunded_cents": 284078}

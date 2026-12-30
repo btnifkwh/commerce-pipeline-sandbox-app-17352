@@ -1,7 +1,7 @@
 # Checkpoint m2
 
-Deduplication, state reducer, quarantine, watermark.
+Deduplication, watermark, ledger guards, refund reconciliation.
 
-- first delivery wins on event_id
-- two day watermark with strict boundary
-- seven transition reason codes quarantine without side effects
+Check run at 2026-12-30T05:14:11Z measured 163 ms and exited 0.
+Input files held 3672 whitespace tokens; the check output held 8.
+Summary: reference dedupe, watermark and guard checks pass.

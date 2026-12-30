@@ -4,30 +4,30 @@
     {
       "checkpoint": "milestones/checkpoints/m1",
       "milestone_id": "m1",
-      "snapshot_sha256": "eb650f5f873e9acd6fdc9f62d94e28a4c859e05c37818c248016f6566fc9da2f",
+      "snapshot_sha256": "16dccbb4a35b352e08bd9c904bde9891b30aaf6f22c6b2e51fa701d4d8160e0c",
       "status": "complete",
-      "trace_rows": 2
+      "trace_rows": 1
     },
     {
       "checkpoint": "milestones/checkpoints/m2",
       "milestone_id": "m2",
-      "snapshot_sha256": "8233a275261913fe3df5807ce7e4a85330b26dc3a78ea34f09a52cb8c093a52d",
+      "snapshot_sha256": "8cff29de1f2c43e63fa807d974c8ff4f25cf950fe4e8becc3178b5b5163d1fc8",
       "status": "complete",
-      "trace_rows": 2
+      "trace_rows": 1
     },
     {
       "checkpoint": "milestones/checkpoints/m3",
       "milestone_id": "m3",
-      "snapshot_sha256": "9af294b28b543ee5959e644b63d5b0c74e41c1bd498941e6ca45195ab95d7cd6",
+      "snapshot_sha256": "e5381d8bb99810156823962751a128902b697bd4020ae7cda951466fba1c9c86",
       "status": "complete",
-      "trace_rows": 2
+      "trace_rows": 1
     },
     {
       "checkpoint": "milestones/checkpoints/m4",
       "milestone_id": "m4",
-      "snapshot_sha256": "a42777d7069c309910b974ef3614cc5f89ab3189bfe04676eb3e7a8704dd27a4",
+      "snapshot_sha256": "1e69b47acbc33a228d25865654ecffe9cdbe17075be6434517366b256e786d94",
       "status": "complete",
-      "trace_rows": 2
+      "trace_rows": 1
     }
   ],
   "edges": [

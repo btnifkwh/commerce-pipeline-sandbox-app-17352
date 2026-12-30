@@ -1,8 +1,12 @@
 {
+  "checkpoint_dir": "milestones/checkpoints/m2",
+  "input_tokens_total": 3672,
   "milestone_id": "m2",
-  "snapshot_sha256": "8233a275261913fe3df5807ce7e4a85330b26dc3a78ea34f09a52cb8c093a52d",
+  "output_tokens_total": 8,
+  "snapshot_sha256": "8cff29de1f2c43e63fa807d974c8ff4f25cf950fe4e8becc3178b5b5163d1fc8",
   "status": "complete",
-  "title": "Deduplication, state reducer, quarantine, watermark",
-  "trace_rows": 2,
-  "wait_ms_total": 9700
+  "summary": "reference dedupe, watermark and guard checks pass",
+  "title": "Deduplication, watermark, ledger guards, refund reconciliation",
+  "trace_rows": 1,
+  "wait_ms_total": 163
 }

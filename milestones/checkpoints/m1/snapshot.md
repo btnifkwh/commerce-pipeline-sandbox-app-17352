@@ -1,7 +1,7 @@
 # Checkpoint m1
 
-Event envelope, validation, integer cent money, fixtures.
+Multi module envelope, validation, money codec, schema, fixtures.
 
-- environment/app/pipeline.py contract frozen
-- amount parser rejects floats and 3dp strings
-- 12000 delivery fixture generated from seed 17352
+Check run at 2026-12-30T05:14:11Z measured 102 ms and exited 0.
+Input files held 2660 whitespace tokens; the check output held 8.
+Summary: module surface and schema checks pass.

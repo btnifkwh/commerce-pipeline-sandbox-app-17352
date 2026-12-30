@@ -1,8 +1,12 @@
 {
+  "checkpoint_dir": "milestones/checkpoints/m3",
+  "input_tokens_total": 1574,
   "milestone_id": "m3",
-  "snapshot_sha256": "9af294b28b543ee5959e644b63d5b0c74e41c1bd498941e6ca45195ab95d7cd6",
+  "output_tokens_total": 8,
+  "snapshot_sha256": "e5381d8bb99810156823962751a128902b697bd4020ae7cda951466fba1c9c86",
   "status": "complete",
-  "title": "Daily aggregation, partition checksums, replay, packaging",
-  "trace_rows": 2,
-  "wait_ms_total": 7300
+  "summary": "alternative summary, container and sink checks pass",
+  "title": "Daily aggregation, checksums, Postgres sink, container packaging",
+  "trace_rows": 1,
+  "wait_ms_total": 123
 }

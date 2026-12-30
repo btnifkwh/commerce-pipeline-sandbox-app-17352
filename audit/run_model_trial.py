@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Isolated model trial record.
 
-Copies only instruction.md and environment/ into a throwaway directory
-(tests, solution and checkpoints are not present), runs the untouched
+Copies only instruction.md, Dockerfile and environment/ into a
+throwaway directory (tests, solution and checkpoints are absent),
+matching the solver image contents, runs the untouched
 starting workspace against the fixture as the trial attempt, then scores
 that attempt by copying the behavior suite in afterwards. The log is
 deterministic: commands, exit codes and counts, no wall clock.
@@ -15,6 +16,9 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Child test runs must not leave bytecode that a same size mutant
+# edit could be mistaken for.
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 
 
 def main():
@@ -23,10 +27,14 @@ def main():
         trial = os.path.join(tmp, "trial")
         os.makedirs(trial)
         shutil.copy(os.path.join(ROOT, "instruction.md"), trial)
+        shutil.copy(os.path.join(ROOT, "Dockerfile"), trial)
         shutil.copytree(os.path.join(ROOT, "environment"),
                         os.path.join(trial, "environment"))
-        rows.append({"step": "isolate", "mounted": ["instruction.md", "environment"],
-                     "unmounted": ["tests", "solution", "milestones", "audit"],
+        rows.append({"step": "isolate",
+                     "mounted": ["instruction.md", "Dockerfile",
+                                 "environment"],
+                     "unmounted": ["tests", "solution", "milestones",
+                                   "audit"],
                      "network": "none"})
         attempt = subprocess.run(
             [sys.executable, "-c",

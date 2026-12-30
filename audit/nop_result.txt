@@ -1,5 +1,5 @@
-baseline: untouched environment/app/pipeline.py
-suite: tests.test_outputs, 29 tests
+baseline: untouched multi module environment/app package
+suite: tests.test_outputs, 38 tests
 exit_code: 1
-result: FAILED (failures=17, errors=8)
+result: FAILED (failures=22)
 expectation: FAIL (empty submission must not pass)

@@ -1,127 +1,172 @@
 {
   "kill_rate": 1.0,
-  "killed": 30,
-  "mutants_total": 30,
+  "killed": 33,
+  "mutants_total": 33,
   "not_applied": [],
   "results": [
     {
+      "module": "amount_codec.py",
       "mutant": "cents_factor_10",
       "status": "killed"
     },
     {
+      "module": "amount_codec.py",
       "mutant": "frac_not_padded",
       "status": "killed"
     },
     {
+      "module": "amount_codec.py",
       "mutant": "sign_dropped",
       "status": "killed"
     },
     {
-      "mutant": "float_amounts_accepted",
+      "module": "amount_codec.py",
+      "mutant": "non_string_amounts_accepted",
       "status": "killed"
     },
     {
+      "module": "amount_codec.py",
       "mutant": "three_decimal_places",
       "status": "killed"
     },
     {
-      "mutant": "dedupe_disabled",
+      "module": "schema_validator.py",
+      "mutant": "currency_case_insensitive",
       "status": "killed"
     },
     {
-      "mutant": "duplicate_not_counted",
+      "module": "schema_validator.py",
+      "mutant": "quantity_bool_accepted",
       "status": "killed"
     },
     {
-      "mutant": "watermark_zero_days",
-      "status": "killed"
-    },
-    {
-      "mutant": "watermark_five_days",
-      "status": "killed"
-    },
-    {
-      "mutant": "watermark_inclusive",
-      "status": "killed"
-    },
-    {
-      "mutant": "late_still_applied",
-      "status": "killed"
-    },
-    {
-      "mutant": "currency_check_dropped",
-      "status": "killed"
-    },
-    {
+      "module": "schema_validator.py",
       "mutant": "unknown_type_accepted",
       "status": "killed"
     },
     {
+      "module": "schema_validator.py",
       "mutant": "zero_amount_accepted",
       "status": "killed"
     },
     {
-      "mutant": "quantity_zero_accepted",
+      "module": "idempotency_store.py",
+      "mutant": "dedupe_key_includes_payload",
       "status": "killed"
     },
     {
-      "mutant": "priority_payment_before_order",
+      "module": "pipeline.py",
+      "mutant": "dedupe_disabled_in_pipeline",
       "status": "killed"
     },
     {
+      "module": "watermark_window.py",
+      "mutant": "watermark_boundary_late",
+      "status": "killed"
+    },
+    {
+      "module": "pipeline_config.py",
+      "mutant": "watermark_zero_days",
+      "status": "killed"
+    },
+    {
+      "module": "pipeline_config.py",
+      "mutant": "watermark_five_days",
+      "status": "killed"
+    },
+    {
+      "module": "event_envelope.py",
+      "mutant": "canonical_order_by_date_only",
+      "status": "killed"
+    },
+    {
+      "module": "event_envelope.py",
+      "mutant": "priority_order_created_last",
+      "status": "killed"
+    },
+    {
+      "module": "event_envelope.py",
       "mutant": "priority_refund_first",
       "status": "killed"
     },
     {
-      "mutant": "reversed_event_time",
+      "module": "order_ledger_agg.py",
+      "mutant": "overpayment_tolerance",
       "status": "killed"
     },
     {
-      "mutant": "overpayment_allowed",
-      "status": "killed"
-    },
-    {
+      "module": "order_ledger_agg.py",
       "mutant": "exact_payment_rejected",
       "status": "killed"
     },
     {
-      "mutant": "refund_cap_dropped",
-      "status": "killed"
-    },
-    {
+      "module": "order_ledger_agg.py",
       "mutant": "shipment_before_paid_allowed",
       "status": "killed"
     },
     {
+      "module": "order_ledger_agg.py",
       "mutant": "duplicate_shipment_allowed",
       "status": "killed"
     },
     {
-      "mutant": "unknown_order_created",
+      "module": "order_ledger_agg.py",
+      "mutant": "unknown_order_ignored",
       "status": "killed"
     },
     {
-      "mutant": "duplicate_order_overwrites",
+      "module": "order_ledger_agg.py",
+      "mutant": "duplicate_order_ignored",
       "status": "killed"
     },
     {
-      "mutant": "net_adds_refunds",
+      "module": "order_ledger_agg.py",
+      "mutant": "inventory_after_shipment_allowed",
       "status": "killed"
     },
     {
-      "mutant": "gross_counts_captures",
-      "status": "killed"
-    },
-    {
-      "mutant": "reserved_units_ignored",
-      "status": "killed"
-    },
-    {
+      "module": "order_ledger_agg.py",
       "mutant": "shipped_status_lost",
       "status": "killed"
     },
     {
+      "module": "refund_reconciler.py",
+      "mutant": "refund_cap_against_total",
+      "status": "killed"
+    },
+    {
+      "module": "dlq_replay.py",
+      "mutant": "quarantine_sorted_by_id",
+      "status": "killed"
+    },
+    {
+      "module": "metrics_exporter.py",
+      "mutant": "net_adds_refunds",
+      "status": "killed"
+    },
+    {
+      "module": "metrics_exporter.py",
+      "mutant": "reserved_units_count_events",
+      "status": "killed"
+    },
+    {
+      "module": "serialization.py",
       "mutant": "checksum_not_canonical",
+      "status": "killed"
+    },
+    {
+      "module": "backpressure_runner.py",
+      "mutant": "batch_reorders_arrival",
+      "status": "killed"
+    },
+    {
+      "module": "pg_sink.py",
+      "mutant": "pg_daily_net_adds_refunds",
+      "status": "killed"
+    },
+    {
+      "module": "pg_sink.py",
+      "mutant": "pg_order_id_interpolated",
       "status": "killed"
     }
   ],

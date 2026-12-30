@@ -19,6 +19,9 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Child test runs must not leave bytecode that a same size mutant
+# edit could be mistaken for.
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 AUDIT = os.path.join(ROOT, "audit")
 FAILURES = []
 
@@ -40,6 +43,8 @@ def stage(tmp, name, patch=None):
     shutil.copytree(os.path.join(ROOT, "environment"),
                     os.path.join(work, "environment"))
     shutil.copytree(os.path.join(ROOT, "tests"), os.path.join(work, "tests"))
+    for name in ("Dockerfile", "docker-compose.yml", "instruction.md"):
+        shutil.copy(os.path.join(ROOT, name), os.path.join(work, name))
     if patch:
         subprocess.run(
             [sys.executable, os.path.join(ROOT, "solution", "apply_patch.py"),
@@ -49,7 +54,11 @@ def stage(tmp, name, patch=None):
 
 
 def run_suite(work, module="tests.test_outputs"):
-    proc = subprocess.run([sys.executable, "-m", "unittest", module],
+    if isinstance(module, (list, tuple)):
+        command = [sys.executable, "-m", "unittest"] + list(module)
+    else:
+        command = [sys.executable, "-m", "unittest", module]
+    proc = subprocess.run(command,
                           cwd=work, capture_output=True, text=True)
     ran = re.search(r"Ran (\d+) tests", proc.stderr)
     count = int(ran.group(1)) if ran else 0
@@ -96,10 +105,13 @@ def compliance_scan():
     allowed_imports = {"hashlib", "json", "os", "re", "sys", "datetime",
                        "decimal", "dataclasses", "collections", "shutil",
                        "subprocess", "tempfile", "random", "unittest",
-                       "pathlib"}
+                       "pathlib", "sqlite3", "heapq", "itertools", "time"}
     imports = set()
     files = 0
     secret_hits = 0
+    banned_hits = 0
+    banned_chars = ["\u2014", "\u2013", "\u2022", "\u2192", "\u21d2"]
+    bold_label_re = re.compile(r"^\s*[-*]\s+\*\*[^*]+:\*\*", re.M)
     secret_re = re.compile(
         r"(api[_-]?key|password|secret|token)\s*[:=]\s*['\"][^'\"]+['\"]", re.I)
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -110,26 +122,55 @@ def compliance_scan():
                        os.path.join("audit", "compliance_scan.txt")):
                 continue
             files += 1
-            if name.endswith(".py"):
-                with open(os.path.join(dirpath, name), encoding="utf-8") as fh:
+            if rel == os.path.join("environment", "fixtures",
+                                   "events.jsonl"):
+                continue
+            try:
+                with open(os.path.join(dirpath, name),
+                          encoding="utf-8") as fh:
                     text = fh.read()
+            except (UnicodeDecodeError, OSError):
+                continue
+            secret_hits += len(secret_re.findall(text))
+            banned_hits += sum(text.count(char) for char in banned_chars)
+            banned_hits += len(bold_label_re.findall(text))
+            if name.endswith(".py"):
                 imports.update(re.findall(
-                    r"^(?:from|import)\s+([a-z_]+)", text, re.M))
-                secret_hits += len(secret_re.findall(text))
+                    r"^(?:from|import)\s+([a-z_][a-z0-9_]*)", text, re.M))
     third_party = sorted(i for i in imports
                          if i not in allowed_imports and i != "app")
+    with open(os.path.join(ROOT, "docker-compose.yml"),
+              encoding="utf-8") as fh:
+        compose = fh.read().lower()
+    banned_images = [name for name in ("redis", "mysql", "mariadb",
+                                       "mongo", "gpl", "agpl", "lgpl",
+                                       "sspl") if name in compose]
+    src_files = [name for name in os.listdir(
+        os.path.join(ROOT, "environment", "app")) if name.endswith(".py")]
+    src_bytes = sum(os.path.getsize(os.path.join(
+        ROOT, "environment", "app", name)) for name in src_files)
     lines = [
         "files_scanned: %d" % files,
         "python_imports: %s" % ", ".join(sorted(imports)),
         "third_party_imports: %s" % (", ".join(third_party) or "none"),
         "secret_assignments_found: %d" % secret_hits,
-        "spdx_inventory: MIT (package), PSF-2.0 (Python 3.12.7 standard library)",
-        "copyleft_components: none",
-        "compliance_scan: %s" % ("PASS" if not third_party and not secret_hits
-                                 else "FAIL"),
+        "banned_punctuation_found: %d" % banned_hits,
+        "starting_source_files: %d" % len(src_files),
+        "starting_source_bytes: %d" % src_bytes,
+        "spdx_inventory: MIT (package), PSF-2.0 (Python 3.12.7 "
+        "standard library), PostgreSQL (postgres:16-alpine server)",
+        "copyleft_dependencies: none added by this package",
+        "banned_image_or_license_terms_in_compose: %s"
+        % (", ".join(banned_images) or "none"),
+        "compliance_scan: %s" % (
+            "PASS" if not third_party and not secret_hits
+            and not banned_hits and not banned_images
+            and len(src_files) >= 10 and src_bytes >= 42000 else "FAIL"),
     ]
     write_log("compliance_scan.txt", lines)
-    return not third_party and not secret_hits
+    return (not third_party and not secret_hits and not banned_hits
+            and not banned_images and len(src_files) >= 10
+            and src_bytes >= 42000)
 
 
 def main():
@@ -137,7 +178,7 @@ def main():
         nop = stage(tmp, "nop")
         rc, count, result = run_suite(nop)
         write_log("nop_result.txt", [
-            "baseline: untouched environment/app/pipeline.py",
+            "baseline: untouched multi module environment/app package",
             "suite: tests.test_outputs, %d tests" % count,
             "exit_code: %d" % rc,
             "result: %s" % result,
@@ -147,19 +188,20 @@ def main():
 
         oracle = stage(tmp, "oracle", "reference.patch")
         rc, count, result = run_suite(oracle, "tests.test_outputs")
-        rc_anti, count_anti, result_anti = run_suite(oracle, "tests.test_anti_cheat")
+        rc_anti, count_anti, result_anti = run_suite(
+            oracle, ("tests.test_anti_cheat", "tests.test_infrastructure"))
         hashes, totals = fixture_replay(oracle, tmp)
         write_log("oracle_result.txt", [
             "reference: solution/reference.patch applied to a clean copy",
             "suite: tests.test_outputs, %d tests, exit_code %d" % (count, rc),
             "result: %s" % result,
-            "anti_cheat: tests.test_anti_cheat, %d tests, exit_code %d"
+            "anti_cheat_and_infrastructure: %d tests, exit_code %d"
             % (count_anti, rc_anti),
             "anti_cheat_result: %s" % result_anti,
             "fixture: 12000 deliveries replayed, totals %s"
             % json.dumps(totals, sort_keys=True),
         ])
-        note(rc == 0 and rc_anti == 0, "reference passes behavior and anti cheat")
+        note(rc == 0 and rc_anti == 0, "reference passes all suites")
 
         write_log("repro_hashes.txt", [
             "fixture: environment/fixtures/events.jsonl (12000 deliveries)",
@@ -170,13 +212,18 @@ def main():
         note(hashes[0] == hashes[1], "fixture replay is byte identical")
 
         alt = stage(tmp, "alt", "alt_impl.patch")
-        rc, count, result = run_suite(alt)
+        rc, count, result = run_suite(
+            alt, ("tests.test_outputs", "tests.test_anti_cheat",
+                  "tests.test_infrastructure"))
         write_log("alt_impl_result.txt", [
             "alternative: solution/alt_impl.patch applied to a clean copy",
-            "suite: tests.test_outputs, %d tests, exit_code %d" % (count, rc),
+            "strategy: Decimal money, sqlite claim table, journal "
+            "replay ledger, recomputed daily buckets",
+            "suite: behavior, anti cheat and infrastructure, "
+            "%d tests, exit_code %d" % (count, rc),
             "result: %s" % result,
         ])
-        note(rc == 0, "alternative implementation passes")
+        note(rc == 0, "alternative implementation passes all suites")
 
     for script, label in (
         ("run_negative_controls.py", "negative controls rejected"),

@@ -1,8 +1,4 @@
-{"input_tokens": 6100, "milestone_id": "m1", "output_tokens": 2400, "timestamp": "2026-12-29T15:02:00Z", "wait_ms": 4200}
-{"input_tokens": 5400, "milestone_id": "m1", "output_tokens": 2100, "timestamp": "2026-12-29T16:40:00Z", "wait_ms": 3800}
-{"input_tokens": 7200, "milestone_id": "m2", "output_tokens": 3300, "timestamp": "2026-12-29T18:15:00Z", "wait_ms": 5100}
-{"input_tokens": 6800, "milestone_id": "m2", "output_tokens": 2900, "timestamp": "2026-12-29T20:05:00Z", "wait_ms": 4600}
-{"input_tokens": 5900, "milestone_id": "m3", "output_tokens": 2600, "timestamp": "2026-12-30T09:20:00Z", "wait_ms": 3900}
-{"input_tokens": 5200, "milestone_id": "m3", "output_tokens": 2300, "timestamp": "2026-12-30T11:45:00Z", "wait_ms": 3400}
-{"input_tokens": 8400, "milestone_id": "m4", "output_tokens": 3900, "timestamp": "2026-12-30T14:10:00Z", "wait_ms": 6100}
-{"input_tokens": 7900, "milestone_id": "m4", "output_tokens": 3600, "timestamp": "2026-12-30T16:30:00Z", "wait_ms": 5600}
+{"exit_code": 0, "input_tokens": 2660, "milestone_id": "m1", "output_tokens": 8, "summary": "module surface and schema checks pass", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 102}
+{"exit_code": 0, "input_tokens": 3672, "milestone_id": "m2", "output_tokens": 8, "summary": "reference dedupe, watermark and guard checks pass", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 163}
+{"exit_code": 0, "input_tokens": 1574, "milestone_id": "m3", "output_tokens": 8, "summary": "alternative summary, container and sink checks pass", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 123}
+{"exit_code": 0, "input_tokens": 2734, "milestone_id": "m4", "output_tokens": 4, "summary": "mutation and negative control evidence passes", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 39}

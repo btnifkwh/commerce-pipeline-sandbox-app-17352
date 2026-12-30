@@ -1,7 +1,7 @@
 # Checkpoint m4
 
-Mutation hardening, isolated trial, anti cheat audit, clean rebuild.
+Dual solutions, mutation hardening, isolated trial, clean rebuild.
 
-- 30 semantic mutants executed against behavior suite
-- isolated trial recorded without tests or solution mounted
-- checksum manifest seals the package
+Check run at 2026-12-30T05:14:11Z measured 39 ms and exited 0.
+Input files held 2734 whitespace tokens; the check output held 4.
+Summary: mutation and negative control evidence passes.

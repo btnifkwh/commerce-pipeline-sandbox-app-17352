@@ -1,7 +1,11 @@
-files_scanned: 46
-python_imports: app, hashlib, json, os, random, re, shutil, subprocess, sys, tempfile, unittest
+files_scanned: 66
+python_imports: app, collections, dataclasses, datetime, hashlib, json, os, random, re, shutil, sqlite3, subprocess, sys, tempfile, time, unittest
 third_party_imports: none
 secret_assignments_found: 0
-spdx_inventory: MIT (package), PSF-2.0 (Python 3.12.7 standard library)
-copyleft_components: none
+banned_punctuation_found: 0
+starting_source_files: 16
+starting_source_bytes: 55905
+spdx_inventory: MIT (package), PSF-2.0 (Python 3.12.7 standard library), PostgreSQL (postgres:16-alpine server)
+copyleft_dependencies: none added by this package
+banned_image_or_license_terms_in_compose: none
 compliance_scan: PASS

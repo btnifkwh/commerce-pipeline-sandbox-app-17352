@@ -1,3 +1,4 @@
 alternative: solution/alt_impl.patch applied to a clean copy
-suite: tests.test_outputs, 29 tests, exit_code 0
+strategy: Decimal money, sqlite claim table, journal replay ledger, recomputed daily buckets
+suite: behavior, anti cheat and infrastructure, 54 tests, exit_code 0
 result: OK

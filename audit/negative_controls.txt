@@ -1,4 +1,5 @@
 hardcoded_summary: rejected (suite exit 1)
 dedupe_without_state_rules: rejected (suite exit 1)
 accept_everything_no_watermark: rejected (suite exit 1)
+float_money_path: rejected (suite exit 1)
 negative_controls: PASS
