@@ -1,16 +1,12 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16.4-alpine
     environment:
       POSTGRES_DB: commerce
       POSTGRES_USER: commerce
-      # Local offline sandbox only: trust auth on the private
-      # compose network, no published port, no credential in the
-      # repository.  A deployment supplies its own secret.
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       - ./environment/db/init:/docker-entrypoint-initdb.d:ro
-      - ./environment/db/migrations:/migrations:ro
       - commerce_pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U commerce -d commerce"]
@@ -20,18 +16,41 @@ services:
     networks:
       - commerce_internal
 
-  app:
+  cache:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      - commerce_internal
+
+  api:
     build:
       context: .
       dockerfile: Dockerfile
     depends_on:
       db:
         condition: service_healthy
+      cache:
+        condition: service_healthy
     environment:
       PGHOST: db
       PGPORT: "5432"
       PGDATABASE: commerce
       PGUSER: commerce
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+      API_HOST: "0.0.0.0"
+      API_PORT: "8080"
+    command: ["python3", "-m", "app", "serve"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
     networks:
       - commerce_internal
 
@@ -39,31 +58,57 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    network_mode: none
-    # The solve service mounts only the task workspace, the
-    # solution directory and the instruction.  Tests, checkpoints
-    # and audit artifacts stay unmounted.
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
     volumes:
       - ./environment:/workspace/environment
-      - ./solution:/workspace/solution
       - ./instruction.md:/workspace/instruction.md:ro
+      - ./requirements.lock:/workspace/requirements.lock:ro
     environment:
-      ALT: "${ALT:-0}"
-    command: ["sh", "solution/solve.sh"]
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: commerce
+      PGUSER: commerce
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+    command: ["python3", "-m", "app", "environment/fixtures/events.jsonl", "/tmp/commerce-out"]
+    networks:
+      - commerce_internal
 
   verify:
-    image: python:3.12.7-slim-bookworm
-    network_mode: none
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      api:
+        condition: service_healthy
     working_dir: /workspace
-    # Verification runs the shipped audit entrypoint against the
-    # checkout itself; the image is only the pinned toolchain.
     volumes:
       - .:/workspace
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: commerce
+      PGUSER: commerce
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+      API_BASE_URL: http://api:8080
+      REQUIRE_LIVE_INFRA: "1"
     command: ["sh", "audit/verify_all.sh"]
+    networks:
+      - commerce_internal
 
 volumes:
   commerce_pgdata:
 
 networks:
   commerce_internal:
+    driver: bridge
     internal: true

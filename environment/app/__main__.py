@@ -1,18 +1,24 @@
 """Command line entrypoint for the commerce pipeline.
 
-Usage: python3 -m app INPUT_JSONL OUTPUT_DIR
+Usage:
+  python3 -m app INPUT_JSONL OUTPUT_DIR
+  python3 -m app serve
 
-Reads one JSON Lines export, reduces it through the same public
-process_file path the tests exercise, and prints a one line JSON
-summary of counts and cent totals.  Exit code is zero when the
-reduction completes; quarantined and late rows are reported in
-the summary and in the output files, not treated as a crash.
+The file form reads one JSON Lines export, reduces it through
+the same public process_file path the library exposes, writes
+the contract outputs, persists and caches the result when
+PGHOST or REDIS_HOST is configured, and prints a one line JSON
+summary of counts and cent totals.  The serve form starts the
+HTTP service on API_HOST and API_PORT, defaulting to all
+interfaces on port 8080.
 """
 
 import json
+import os
 import sys
 
-from .pipeline import process_file
+from .pipeline import cache_result, persist_result, process_file
+from .pipeline import serve_http
 
 
 def summarize(result):
@@ -35,11 +41,21 @@ def summarize(result):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["serve"]:
+        host = os.environ.get("API_HOST", "0.0.0.0")
+        port = int(os.environ.get("API_PORT", "8080"))
+        serve_http(host=host, port=port)
+        return 0
     if len(argv) != 2:
         print("usage: python3 -m app INPUT_JSONL OUTPUT_DIR",
               file=sys.stderr)
+        print("       python3 -m app serve", file=sys.stderr)
         return 2
     result = process_file(argv[0], argv[1])
+    if "PGHOST" in os.environ:
+        persist_result(result)
+    if "REDIS_HOST" in os.environ:
+        cache_result(result)
     print(json.dumps(summarize(result), sort_keys=True))
     return 0
 

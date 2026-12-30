@@ -6,8 +6,8 @@ reference solution, applied in a throwaway copy of the starting
 workspace plus tests.  A mutant is killed when the behavior or
 infrastructure suite fails on it.  Writes
 audit/mutation_report.json with no timings, so the report is byte
-stable across runs.  The gate is at least 28 mutants and a kill
-rate of at least 0.90 with every mutant applied.
+stable across runs.  The gate is at least 30 mutants and a kill
+rate of at least 0.95 with every mutant applied.
 """
 import json
 import os
@@ -21,6 +21,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # edit could be mistaken for.
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 APP = os.path.join("environment", "app")
+ROOT_FILES = ("Dockerfile", "docker-compose.yml", "instruction.md",
+              "README.md", "task.yaml", "requirements.lock",
+              "spdx_inventory.json", "LICENSE_AND_PROVENANCE.md",
+              "LICENSE")
 
 # (name, module file, reference text, mutated text)
 MUTANTS = [
@@ -123,7 +127,7 @@ def stage_template(tmp):
     shutil.copytree(os.path.join(ROOT, "environment"),
                     os.path.join(work, "environment"))
     shutil.copytree(os.path.join(ROOT, "tests"), os.path.join(work, "tests"))
-    for name in ("Dockerfile", "docker-compose.yml", "instruction.md"):
+    for name in ROOT_FILES:
         shutil.copy(os.path.join(ROOT, name), os.path.join(work, name))
     subprocess.run(
         [sys.executable, os.path.join(ROOT, "solution", "apply_patch.py"),
@@ -181,7 +185,7 @@ def main():
         fh.write("\n")
     print("mutants: %d/%d killed (%.1f%%)" % (
         killed, len(results), 100.0 * report["kill_rate"]))
-    ok = (len(results) >= 28 and report["kill_rate"] >= 0.90
+    ok = (len(results) >= 30 and report["kill_rate"] >= 0.95
           and not report["not_applied"])
     return 0 if ok else 1
 

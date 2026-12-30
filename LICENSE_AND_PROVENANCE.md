@@ -17,19 +17,22 @@ with the copyright notice retained.
 
 | Component | Version | License | SPDX |
 | --- | --- | --- | --- |
-| This package | 1.0.0 | MIT License | MIT |
+| This package | 3.0.0 | MIT License | MIT |
 | Python standard library | 3.12.7 | Python Software Foundation License 2.0 | PSF-2.0 |
 | Base container image python:3.12.7-slim-bookworm | 3.12.7 | PSF-2.0 for Python, Debian package licenses for the base system | PSF-2.0 |
-| Database image postgres:16-alpine | 16 | PostgreSQL License | PostgreSQL |
+| pg8000 | 1.31.2 | BSD 3-Clause License | BSD-3-Clause |
+| redis (redis-py client) | 5.2.1 | MIT License | MIT |
+| scramp | 1.4.5 | MIT No Attribution License | MIT-0 |
+| asn1crypto | 1.5.1 | MIT License | MIT |
+| python-dateutil | 2.9.0.post0 | Apache License 2.0 and BSD 3-Clause License | Apache-2.0 AND BSD-3-Clause |
+| six | 1.16.0 | MIT License | MIT |
+| Database image postgres:16.4-alpine | 16.4 | PostgreSQL License | PostgreSQL |
+| Cache image redis:7.2-alpine | 7.2 | BSD 3-Clause License | BSD-3-Clause |
 
-There are no third party Python dependencies and no database
-driver dependency: `environment/app/pg_sink.py` builds
-parameterized statements with the standard library only and
-replays the same plan through the standard library sqlite module
-for offline tests. No GPL, AGPL, LGPL or SSPL component is added
-by this package, and no cache or database image beyond the pinned
-Postgres service is pulled in. The runtime, tests, mutant runner
-and verification scripts use the standard library only, so there
-is nothing to download at build or verify time beyond the pinned
-images. `audit/compliance_scan.txt` records the scan that backs
+Direct Python dependencies are pg8000 and redis, pinned in
+`requirements.lock` together with their transitive dependencies
+scramp, asn1crypto, python-dateutil and six. The machine readable
+inventory is `spdx_inventory.json`. Every component above uses a
+permissive license; no copyleft component is added by this
+package. `audit/compliance_scan.txt` records the scan that backs
 this table, and `audit/SHA256SUMS` seals every delivered file.

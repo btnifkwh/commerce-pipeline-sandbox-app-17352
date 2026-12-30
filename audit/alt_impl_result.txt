@@ -1,4 +1,4 @@
 alternative: solution/alt_impl.patch applied to a clean copy
 strategy: Decimal money, sqlite claim table, journal replay ledger, recomputed daily buckets
-suite: behavior, anti cheat and infrastructure, 54 tests, exit_code 0
+suite: behavior, anti cheat, infrastructure and live integration, 65 tests, exit_code 0
 result: OK

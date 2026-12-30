@@ -1,3 +1,0 @@
-{"mounted": ["instruction.md", "Dockerfile", "environment"], "network": "none", "step": "isolate", "unmounted": ["tests", "solution", "milestones", "audit"]}
-{"exit_code": 0, "stdout": "16 626 229 523", "step": "attempt_run"}
-{"exit_code": 1, "ran": ["Ran 38 tests"], "result": "FAILED (failures=22)", "step": "score_after_attempt"}

@@ -1,0 +1,12 @@
+{
+  "checkpoint": "checkpoints/m1",
+  "input_tokens_total": 2908,
+  "milestone_id": "m1",
+  "output_tokens_total": 11,
+  "recorded_at": "2026-12-30T17:21:50Z",
+  "snapshot_sha256": "7a6dd6db305e93cad7abd94da9c9a1ea7074fe01fc38486ce005dcac3ac6be8e",
+  "status": "complete",
+  "summary": "module surface, schema, container and license checks pass",
+  "title": "Multi module envelope, validation, money codec, schema, fixtures",
+  "wait_ms_total": 226
+}

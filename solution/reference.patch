@@ -1,15 +1,6 @@
 --- a/environment/app/amount_codec.py
 +++ b/environment/app/amount_codec.py
-@@ -5,40 +5,36 @@
- captures against totals, the refund reconciler caps refunds, and the
- metrics exporter sums daily buckets.  Keeping the conversion in one
- place means a parsing decision here changes behaviour everywhere,
--which is exactly why the legacy float path below is dangerous: a
--value such as a three decimal string is silently rounded instead of
--rejected, and binary float drift can move a cent across a guard.
-+which is why parsing is exact: a three decimal string is rejected
-+instead of rounded, and no float ever touches a money value.
- """
+@@ -11,27 +11,25 @@
  
  import re
  
@@ -19,17 +10,7 @@
  
  
  def parse_amount_cents(value):
--    """Convert a wire amount to integer cents.
-+    """Convert a decimal string to exact integer cents.
- 
--    Legacy behaviour kept for compatibility with the first import
--    job: numbers are accepted as well as strings, and the value is
--    routed through float rounding.  Callers that need exact decimal
--    semantics must not rely on this function yet.
-+    Floats, booleans, plain numbers, exponent notation and strings
-+    with more than two decimal places are rejected, so a cent can
-+    never be created or lost by rounding.
-     """
+     """Convert a wire amount to integer cents."""
 -    if value is None:
 -        raise ValueError("amount is required")
 -    if isinstance(value, str):
@@ -62,18 +43,10 @@
  def format_cents(cents):
 --- a/environment/app/backpressure_runner.py
 +++ b/environment/app/backpressure_runner.py
-@@ -48,16 +48,11 @@
-     def _prepare(self, batch):
-         """Prepare one batch for the handler.
+@@ -47,11 +47,7 @@
  
--        Legacy preparation sorts each batch by event id so logs
--        read in a tidy order.  That silently rewrites arrival
--        order at every batch boundary, which changes which repeat
--        delivery wins and which events the watermark calls late.
-+        Arrival order is preserved exactly: deduplication and the
-+        watermark both read the stream in arrival order, so batch
-+        preparation must never reorder deliveries.
-         """
+     def _prepare(self, batch):
+         """Prepare one batch for the handler."""
 -        def sort_key(item):
 -            if isinstance(item, dict):
 -                return str(item.get("event_id") or "")
@@ -85,22 +58,13 @@
          """Feed every batch to handler, preserving handler results."""
 --- a/environment/app/dlq_replay.py
 +++ b/environment/app/dlq_replay.py
-@@ -56,16 +56,10 @@
-             sequence=self._next_sequence()))
+@@ -57,9 +57,8 @@
  
      def entries(self):
--        """Contract report rows.
--
--        Legacy reporting merges both lanes and sorts by event id
--        so the report looks tidy in a spreadsheet.  That destroys
--        both the arrival order of validation failures and the
--        reduction order of transition failures.
--        """
+         """Contract report rows."""
 -        merged = self.validation + self.transition
 -        merged.sort(key=lambda row: (str(row.event_id), row.reason))
 -        return [row.as_row() for row in merged]
-+        """Contract report rows: validation failures in arrival
-+        order, then transition failures in reduction order."""
 +        return [row.as_row()
 +                for row in self.validation + self.transition]
  
@@ -108,43 +72,18 @@
          """Rows an operator may redrive, in a safe order."""
 --- a/environment/app/event_envelope.py
 +++ b/environment/app/event_envelope.py
-@@ -82,14 +82,9 @@
-         return self.kind in MONEY_TYPES
+@@ -83,7 +83,7 @@
  
      def canonical_key(self):
--        """Ordering key for reduction.
--
--        Legacy key: the calendar date leads, then type priority,
--        then event id.  Two events on the same day therefore reduce
--        in priority order even when their clock times say the
--        payment landed hours after the shipment attempt.
--        """
+         """Ordering key for reduction."""
 -        return (self.date, self.priority, self.event_id)
-+        """Ordering key for reduction: event time, then type
-+        priority for same instant events, then event id."""
 +        return (self.moment, self.priority, self.event_id)
  
      def partition_key(self):
          return self.date_key
 --- a/environment/app/idempotency_store.py
 +++ b/environment/app/idempotency_store.py
-@@ -13,12 +13,10 @@
- 
- 
- class IdempotencyStore:
--    """In memory claim log keyed by delivery identity.
-+    """In memory claim log keyed by event id alone.
- 
--    Legacy keying: a claim is the pair of event id and payload
--    fingerprint.  An exact retry collapses, but a retry whose
--    payload was mutated in transit claims a fresh slot and reaches
--    the ledger a second time.
-+    The first delivery of an event id wins whatever a repeat
-+    payload says; the fingerprint is kept only as claim evidence.
-     """
- 
-     def __init__(self, capacity=100000):
-@@ -29,7 +27,7 @@
+@@ -23,7 +23,7 @@
          self.evicted = 0
  
      def _key(self, event_id, fingerprint):
@@ -153,7 +92,7 @@
  
      def claim_raw(self, event):
          """Claim a raw delivery; return True when it is a repeat."""
-@@ -78,7 +76,7 @@
+@@ -72,7 +72,7 @@
  
      def export_rows(self):
          return [(event_id, fingerprint)
@@ -164,28 +103,22 @@
          """Fold another store into this one, counting collisions."""
 --- a/environment/app/metrics_exporter.py
 +++ b/environment/app/metrics_exporter.py
-@@ -41,25 +41,18 @@
+@@ -41,11 +41,10 @@
              bucket["gross_cents"] += envelope.cents
          elif kind == "payment_captured":
              bucket["captured_cents"] += envelope.cents
--            # Legacy dashboard wanted gross to track money in, so
--            # captures were folded into gross as well as captured.
 -            bucket["gross_cents"] += envelope.cents
          elif kind == "refund_issued":
              bucket["refunded_cents"] += envelope.cents
          elif kind == "inventory_reserved":
--            # Legacy export counted reservation events rather than
--            # the units each reservation actually held.
 -            bucket["reserved_units"] += 1
 +            bucket["reserved_units"] += envelope.quantity
          elif kind == "shipment_dispatched":
              bucket["shipments"] += 1
          self._refresh_net(bucket)
-         self.applied += 1
+@@ -53,7 +52,7 @@
  
      def _refresh_net(self, bucket):
--        # Legacy sign convention reported refunds as positive
--        # movement, so net grew when money went back out.
          bucket["net_cents"] = (bucket["captured_cents"]
 -                               + bucket["refunded_cents"])
 +                               - bucket["refunded_cents"])
@@ -194,29 +127,20 @@
          rows = []
 --- a/environment/app/order_ledger_agg.py
 +++ b/environment/app/order_ledger_agg.py
-@@ -10,12 +10,6 @@
- """
+@@ -11,9 +11,6 @@
  
  from .refund_reconciler import RefundReconciler
--
--# Legacy tolerance from the float era: captures may overshoot the
--# order total by up to this many cents before anyone complains.
--OVERPAYMENT_TOLERANCE_CENTS = 100
--# Legacy fulfilment rule: an order that is mostly paid may ship.
--SHIPMENT_CAPTURE_RATIO = 0.9
  
+-CAPTURE_CEILING_PAD_CENTS = 100
+-SHIPMENT_CAPTURE_FRACTION = 0.9
+-
  TRANSITION_REASONS = (
      "unknown_order",
-@@ -42,17 +36,16 @@
- def refresh_status(order):
-     """Derive status from money and shipment fields.
+     "duplicate_order",
+@@ -38,13 +35,13 @@
  
--    Legacy ordering checks refunds before shipment, so a refund
--    that lands after dispatch rewrites a shipped order back to a
--    refund status even though the parcel already left.
-+    A shipped order keeps the shipped status even when a refund
-+    lands afterwards; its money fields still update.
-     """
+ def refresh_status(order):
+     """Derive status from money and shipment fields."""
 -    if order["refunded_cents"] > 0 and \
 +    if order["shipped"]:
 +        order["status"] = "shipped"
@@ -230,26 +154,20 @@
      elif order["captured_cents"] == order["total_cents"]:
          order["status"] = "paid"
      elif order["captured_cents"] > 0:
-@@ -78,12 +71,7 @@
+@@ -70,8 +67,7 @@
              return self._create(envelope)
          order = self.orders.get(order_id)
          if order is None:
--            # Legacy behaviour materialises a stand-in order so
--            # downstream reports have a row to join against.  The
--            # stand-in then absorbs money for an order that was
--            # never created.
 -            order = new_order(envelope.cents if envelope.is_money else 0)
 -            self.orders[order_id] = order
 +            return "unknown_order"
          handler = {
              "inventory_reserved": self._reserve,
              "payment_captured": self._capture,
-@@ -99,36 +87,27 @@
+@@ -87,30 +83,27 @@
      def _create(self, envelope):
          existing = self.orders.get(envelope.order_id)
          if existing is not None:
--            # Legacy behaviour treats a second creation as a total
--            # correction instead of a duplicate order.
 -            existing["total_cents"] = envelope.cents
 -            refresh_status(existing)
 -            self.applied.append(envelope)
@@ -260,15 +178,13 @@
          return None
  
      def _reserve(self, order, envelope):
--        # Reservations after shipment are accepted and simply add
--        # units to a parcel that has already left the warehouse.
 +        if order["shipped"]:
 +            return "inventory_after_shipment"
          order["reserved_units"] += envelope.quantity
          return None
  
      def _capture(self, order, envelope):
--        ceiling = order["total_cents"] + OVERPAYMENT_TOLERANCE_CENTS
+-        ceiling = order["total_cents"] + CAPTURE_CEILING_PAD_CENTS
 -        if order["captured_cents"] + envelope.cents > ceiling:
 +        if order["captured_cents"] + envelope.cents > order["total_cents"]:
              return "overpayment"
@@ -277,10 +193,8 @@
  
      def _ship(self, order, envelope):
          if order["shipped"]:
--            # A second dispatch is recorded as another shipment
--            # instead of a duplicate.
 -            return None
--        required = order["total_cents"] * SHIPMENT_CAPTURE_RATIO
+-        required = order["total_cents"] * SHIPMENT_CAPTURE_FRACTION
 -        if order["captured_cents"] < required:
 +            return "duplicate_shipment"
 +        if order["captured_cents"] < order["total_cents"]:
@@ -289,17 +203,7 @@
          return None
 --- a/environment/app/pg_sink.py
 +++ b/environment/app/pg_sink.py
-@@ -54,23 +54,27 @@
- def order_upsert_statement(order_id, order):
-     """Statement that writes one order state row.
- 
--    Legacy SQL interpolated the order id into the text and let a
--    replayed older snapshot overwrite newer captured totals,
--    because the conflict clause copied every column blindly.
-+    Every value is a bound parameter, and the conflict clause is
-+    monotonic: a replayed older snapshot cannot move captured or
-+    refunded totals backwards or unship an order.
-     """
+@@ -61,16 +61,20 @@
      sql = (
          "INSERT INTO order_state (order_id, status, total_cents, "
          "captured_cents, refunded_cents, reserved_units, shipped) "
@@ -334,65 +238,32 @@
          "reserved_units = EXCLUDED.reserved_units, "
          "shipments = EXCLUDED.shipments"
      )
---- a/environment/app/pipeline.py
-+++ b/environment/app/pipeline.py
-@@ -15,13 +15,11 @@
- envelopes fold into daily metrics, and every rejection lands in
- the dead letter queue with its contract reason code.
- 
--The stages are individually plausible and jointly wrong in a few
--places, which is the rebuild task: money still routes through
--floats, a mutated repeat delivery claims a fresh idempotency
--slot, the watermark boundary rejects an open day, canonical
--ordering ignores clock time within a day, several ledger guards
--use legacy tolerances, and the daily export signs refunds the
--wrong way.  instruction.md is the contract that decides.
-+Money is integer cents end to end, the first delivery of an
-+event id wins, the watermark boundary day stays open, reduction
-+order is event time with type priority, every transition guard
-+quarantines without side effects, and daily net is captured
-+minus refunded.  instruction.md is the contract that decides.
- """
- 
- from .amount_codec import parse_amount_cents as _parse_amount_cents
 --- a/environment/app/refund_reconciler.py
 +++ b/environment/app/refund_reconciler.py
-@@ -26,13 +26,8 @@
-     postings: list = field(default_factory=list)
+@@ -27,7 +27,7 @@
  
      def refundable_cents(self, order):
--        """Headroom left before refunds exhaust the order.
--
--        Legacy cap: headroom is measured against the order total,
--        so a partly captured order can refund money that was never
--        captured as long as it stays under the total.
--        """
+         """Headroom left before refunds exhaust the order."""
 -        return order["total_cents"] - order["refunded_cents"]
-+        """Headroom left before refunds exhaust captured money."""
 +        return order["captured_cents"] - order["refunded_cents"]
  
      def check(self, order, cents):
          """Return a quarantine reason, or None when refund may post."""
 --- a/environment/app/schema_validator.py
 +++ b/environment/app/schema_validator.py
-@@ -54,10 +54,7 @@
+@@ -54,7 +54,7 @@
          parse_timestamp(event["occurred_at"])
      except (ValueError, TypeError):
          return "bad_timestamp", None
--    # Legacy import accepted any casing of the currency code, so a
--    # lowercase code slips through here even though the contract
--    # names exactly one supported spelling.
 -    if str(event["currency"]).strip().upper() != SUPPORTED_CURRENCY:
 +    if event["currency"] != SUPPORTED_CURRENCY:
          return "unsupported_currency", None
      cents = 0
      quantity = 0
-@@ -72,9 +69,8 @@
+@@ -69,7 +69,8 @@
              return "non_positive_amount", None
      if kind == "inventory_reserved":
          quantity = event.get("quantity", 1)
--        # bool is an int subclass, so True currently reads as one
--        # reserved unit instead of a malformed quantity.
 -        if not isinstance(quantity, int) or quantity <= 0:
 +        if isinstance(quantity, bool) or \
 +                not isinstance(quantity, int) or quantity <= 0:
@@ -401,36 +272,18 @@
                                arrival_index=arrival_index)
 --- a/environment/app/serialization.py
 +++ b/environment/app/serialization.py
-@@ -14,14 +14,8 @@
- 
+@@ -15,7 +15,7 @@
  
  def canonical_json(payload):
--    """Canonical JSON text for checksum purposes.
--
--    Legacy encoding uses human friendly separators with spaces.
--    The bytes still hash deterministically, but they are not the
--    compact canonical form the contract names, so an external
--    verifier recomputing the checksum gets a different digest.
--    """
+     """Canonical JSON text for checksum purposes."""
 -    return json.dumps(payload, sort_keys=True, separators=(", ", ": "))
-+    """Canonical JSON text: sorted keys, compact separators."""
 +    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
  
  
  def checksum_payload(payload):
 --- a/environment/app/watermark_window.py
 +++ b/environment/app/watermark_window.py
-@@ -34,14 +34,14 @@
-     def is_late(self, envelope):
-         """Decide whether an envelope falls behind the watermark.
- 
--        Legacy boundary: an event dated exactly on the watermark
--        is treated as late, even though that day is still open for
--        recomputation under the contract.
-+        An event dated exactly on the watermark is still accepted
-+        and its day is recomputed; only strictly older dates are
-+        late.
-         """
+@@ -36,7 +36,7 @@
          mark = self.watermark
          if mark is None:
              return False

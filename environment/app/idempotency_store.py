@@ -13,13 +13,7 @@ from .event_envelope import payload_fingerprint
 
 
 class IdempotencyStore:
-    """In memory claim log keyed by delivery identity.
-
-    Legacy keying: a claim is the pair of event id and payload
-    fingerprint.  An exact retry collapses, but a retry whose
-    payload was mutated in transit claims a fresh slot and reaches
-    the ledger a second time.
-    """
+    """In memory claim log keyed by delivery identity."""
 
     def __init__(self, capacity=100000):
         self.capacity = capacity

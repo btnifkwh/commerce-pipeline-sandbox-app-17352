@@ -11,11 +11,8 @@ status.
 
 from .refund_reconciler import RefundReconciler
 
-# Legacy tolerance from the float era: captures may overshoot the
-# order total by up to this many cents before anyone complains.
-OVERPAYMENT_TOLERANCE_CENTS = 100
-# Legacy fulfilment rule: an order that is mostly paid may ship.
-SHIPMENT_CAPTURE_RATIO = 0.9
+CAPTURE_CEILING_PAD_CENTS = 100
+SHIPMENT_CAPTURE_FRACTION = 0.9
 
 TRANSITION_REASONS = (
     "unknown_order",
@@ -40,12 +37,7 @@ def new_order(total_cents):
 
 
 def refresh_status(order):
-    """Derive status from money and shipment fields.
-
-    Legacy ordering checks refunds before shipment, so a refund
-    that lands after dispatch rewrites a shipped order back to a
-    refund status even though the parcel already left.
-    """
+    """Derive status from money and shipment fields."""
     if order["refunded_cents"] > 0 and \
             order["refunded_cents"] == order["captured_cents"]:
         order["status"] = "refunded"
@@ -78,10 +70,6 @@ class OrderLedger:
             return self._create(envelope)
         order = self.orders.get(order_id)
         if order is None:
-            # Legacy behaviour materialises a stand-in order so
-            # downstream reports have a row to join against.  The
-            # stand-in then absorbs money for an order that was
-            # never created.
             order = new_order(envelope.cents if envelope.is_money else 0)
             self.orders[order_id] = order
         handler = {
@@ -99,8 +87,6 @@ class OrderLedger:
     def _create(self, envelope):
         existing = self.orders.get(envelope.order_id)
         if existing is not None:
-            # Legacy behaviour treats a second creation as a total
-            # correction instead of a duplicate order.
             existing["total_cents"] = envelope.cents
             refresh_status(existing)
             self.applied.append(envelope)
@@ -110,13 +96,11 @@ class OrderLedger:
         return None
 
     def _reserve(self, order, envelope):
-        # Reservations after shipment are accepted and simply add
-        # units to a parcel that has already left the warehouse.
         order["reserved_units"] += envelope.quantity
         return None
 
     def _capture(self, order, envelope):
-        ceiling = order["total_cents"] + OVERPAYMENT_TOLERANCE_CENTS
+        ceiling = order["total_cents"] + CAPTURE_CEILING_PAD_CENTS
         if order["captured_cents"] + envelope.cents > ceiling:
             return "overpayment"
         order["captured_cents"] += envelope.cents
@@ -124,10 +108,8 @@ class OrderLedger:
 
     def _ship(self, order, envelope):
         if order["shipped"]:
-            # A second dispatch is recorded as another shipment
-            # instead of a duplicate.
             return None
-        required = order["total_cents"] * SHIPMENT_CAPTURE_RATIO
+        required = order["total_cents"] * SHIPMENT_CAPTURE_FRACTION
         if order["captured_cents"] < required:
             return "shipment_before_paid"
         order["shipped"] = True

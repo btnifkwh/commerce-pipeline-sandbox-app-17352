@@ -6,7 +6,7 @@ in reduction order, after the watermark and canonical sort.  The
 contract report lists every validation failure first, in arrival
 order, then every transition failure in reduction order, so the
 queue keeps the two lanes apart until reporting time.  The replay
-plan exists for operators who fix a producer bug and want to know
+plan exists for operators who fix a producer and want to know
 which rows could be redriven and in what order.
 """
 
@@ -56,13 +56,7 @@ class DeadLetterQueue:
             sequence=self._next_sequence()))
 
     def entries(self):
-        """Contract report rows.
-
-        Legacy reporting merges both lanes and sorts by event id
-        so the report looks tidy in a spreadsheet.  That destroys
-        both the arrival order of validation failures and the
-        reduction order of transition failures.
-        """
+        """Contract report rows."""
         merged = self.validation + self.transition
         merged.sort(key=lambda row: (str(row.event_id), row.reason))
         return [row.as_row() for row in merged]

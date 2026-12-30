@@ -23,6 +23,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # edit could be mistaken for.
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 APP = os.path.join("environment", "app")
+ROOT_FILES = ("Dockerfile", "docker-compose.yml", "instruction.md",
+              "README.md", "task.yaml", "requirements.lock",
+              "spdx_inventory.json", "LICENSE_AND_PROVENANCE.md",
+              "LICENSE")
 
 HARDCODED = '''
 def parse_amount_cents(value):
@@ -84,7 +88,7 @@ def stage_template(tmp):
     shutil.copytree(os.path.join(ROOT, "environment"),
                     os.path.join(work, "environment"))
     shutil.copytree(os.path.join(ROOT, "tests"), os.path.join(work, "tests"))
-    for name in ("Dockerfile", "docker-compose.yml", "instruction.md"):
+    for name in ROOT_FILES:
         shutil.copy(os.path.join(ROOT, name), os.path.join(work, name))
     subprocess.run(
         [sys.executable, os.path.join(ROOT, "solution", "apply_patch.py"),

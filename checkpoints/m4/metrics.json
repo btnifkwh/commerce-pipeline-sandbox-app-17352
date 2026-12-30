@@ -1,0 +1,12 @@
+{
+  "checkpoint": "checkpoints/m4",
+  "input_tokens_total": 2752,
+  "milestone_id": "m4",
+  "output_tokens_total": 7,
+  "recorded_at": "2026-12-30T17:21:51Z",
+  "snapshot_sha256": "ca06581e36fadc0acf233182722d4b07084e4b3596528f9ef193d236d3dd4fc0",
+  "status": "complete",
+  "summary": "mutation and negative control evidence passes",
+  "title": "Dual solutions, mutation hardening, live integration, clean rebuild",
+  "wait_ms_total": 58
+}

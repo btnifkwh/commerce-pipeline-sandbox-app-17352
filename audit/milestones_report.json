@@ -2,32 +2,28 @@
   "acyclic": true,
   "checkpoints": [
     {
-      "checkpoint": "milestones/checkpoints/m1",
+      "checkpoint": "checkpoints/m1",
       "milestone_id": "m1",
-      "snapshot_sha256": "16dccbb4a35b352e08bd9c904bde9891b30aaf6f22c6b2e51fa701d4d8160e0c",
-      "status": "complete",
-      "trace_rows": 1
+      "snapshot_sha256": "7a6dd6db305e93cad7abd94da9c9a1ea7074fe01fc38486ce005dcac3ac6be8e",
+      "status": "complete"
     },
     {
-      "checkpoint": "milestones/checkpoints/m2",
+      "checkpoint": "checkpoints/m2",
       "milestone_id": "m2",
-      "snapshot_sha256": "8cff29de1f2c43e63fa807d974c8ff4f25cf950fe4e8becc3178b5b5163d1fc8",
-      "status": "complete",
-      "trace_rows": 1
+      "snapshot_sha256": "fad967104f44ce7924392abb51dfcee392117b70a54e1bc473b676f64544d7d3",
+      "status": "complete"
     },
     {
-      "checkpoint": "milestones/checkpoints/m3",
+      "checkpoint": "checkpoints/m3",
       "milestone_id": "m3",
-      "snapshot_sha256": "e5381d8bb99810156823962751a128902b697bd4020ae7cda951466fba1c9c86",
-      "status": "complete",
-      "trace_rows": 1
+      "snapshot_sha256": "e9273c7c31082f5560aa16bf205d81c2f4587b9176346ac744eb58da32e670c4",
+      "status": "complete"
     },
     {
-      "checkpoint": "milestones/checkpoints/m4",
+      "checkpoint": "checkpoints/m4",
       "milestone_id": "m4",
-      "snapshot_sha256": "1e69b47acbc33a228d25865654ecffe9cdbe17075be6434517366b256e786d94",
-      "status": "complete",
-      "trace_rows": 1
+      "snapshot_sha256": "ca06581e36fadc0acf233182722d4b07084e4b3596528f9ef193d236d3dd4fc0",
+      "status": "complete"
     }
   ],
   "edges": [

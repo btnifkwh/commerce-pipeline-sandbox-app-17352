@@ -1,5 +1,5 @@
 baseline: untouched multi module environment/app package
-suite: tests.test_outputs, 38 tests
+suite: tests.test_outputs and tests.test_live_integration, 39 tests
 exit_code: 1
-result: FAILED (failures=22)
+result: FAILED
 expectation: FAIL (empty submission must not pass)

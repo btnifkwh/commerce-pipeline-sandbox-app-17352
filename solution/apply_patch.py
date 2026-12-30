@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal unified diff applier, standard library only.
+"""Minimal unified diff applier.
 
 Usage: python3 solution/apply_patch.py <patch> [root]
 Applies each file section of the patch under root (default: the

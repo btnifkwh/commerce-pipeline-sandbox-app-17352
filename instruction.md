@@ -6,8 +6,8 @@ Order, payment, refund, inventory and shipment events arrive out of order,
 some deliveries repeat, some amounts would drift if handled as floats, and
 some events arrive too late to rewrite a closed day.
 
-The starting codebase is a real multi module package, and the defects
-are coupled across its stages rather than isolated in one file:
+The starting codebase is a real multi module package whose stages
+have to satisfy the contract together rather than one file at a time:
 
 - `amount_codec.py` parses and formats money.
 - `event_envelope.py` normalizes deliveries and owns canonical order.
@@ -22,19 +22,27 @@ are coupled across its stages rather than isolated in one file:
 - `serialization.py` writes deterministic outputs and checksums.
 - `pipeline_config.py` holds the contract defaults.
 - `pg_sink.py` turns a result into parameterized Postgres statements
-  for the schema in `environment/db/migrations/`.
-- `pipeline.py` composes the stages behind the public API.
+  for the schema in `environment/db/init/` and executes them through
+  the pg8000 driver when `PGHOST` is configured.
+- `cache_store.py` caches a result in Redis through the redis-py
+  client when `REDIS_HOST` is configured.
+- `http_service.py` exposes the pipeline over TCP through a
+  `ThreadingHTTPServer` with injected callbacks.
+- `pipeline.py` composes the stages and adapters behind the public API.
 
 Fix the stages so the whole contract holds at once. A fix in one
 module that another module quietly undoes does not count.
 
 ## Public API
 
-Keep these three entry points:
+Keep these entry points:
 
 - `parse_amount_cents(value) -> int`
 - `run_pipeline(events) -> dict`
 - `process_file(input_path, output_dir) -> dict`
+- `persist_result(result)`, `cache_result(result)` and
+  `health_report()` for the live adapters
+- `make_http_server(host, port)` and `serve_http(host, port)`
 
 `process_file` reads JSON Lines and writes `daily_summary.json`,
 `order_states.json`, `quarantine.json`, `late_report.json` and
@@ -130,7 +138,8 @@ reduction order) and change nothing:
   JSON encoding of that date bucket (sorted keys, compact separators).
 
 Two runs over the same input must produce byte identical output files.
-No network, no wall clock, no randomness, standard library only.
+The reducer itself reads no wall clock and uses no randomness; the
+live adapters below are the only parts that touch the network.
 
 ## Intake order
 
@@ -138,24 +147,57 @@ No network, no wall clock, no randomness, standard library only.
 reorder deliveries. Deduplication and the watermark read arrival
 order across the whole file, including across batch boundaries.
 
-## Persistence adapter
+## Persistence, cache and HTTP adapters
 
-`environment/db/migrations/001_core_tables.sql` defines the Postgres
-schema: order state, event ledger, daily summary, quarantine rows,
-late events and partition checksums, with integer cent columns and
-checks that captures never exceed the total, refunds never exceed
-captures, and daily net equals captured minus refunded.
-`docker-compose.yml` runs a real `postgres:16-alpine` service whose
-init directory applies those migrations, with a healthcheck the app
-service waits on. The solver image itself carries only the starting
-code, fixtures, schema and this instruction.
+`environment/db/init/01_schema.sql` is the single schema file. It
+defines the Postgres schema: order state, event ledger, daily
+summary, quarantine rows, late events and partition checksums, with
+integer cent columns and checks that captures never exceed the
+total, refunds never exceed captures, and daily net equals captured
+minus refunded. `docker-compose.yml` runs a real
+`postgres:16.4-alpine` service whose init directory applies that
+file, a real `redis:7.2-alpine` cache service, and an `api` service
+running the HTTP server, all on one internal bridge network with
+healthchecks the other services wait on. The solver image carries
+only `requirements.lock`, the starting code, the schema init
+directory, fixtures and this instruction, and installs the locked
+drivers at build time.
 
 `app.pg_sink.build_statement_plan(result)` returns ordered
 parameterized statements for a pipeline result. Every value travels
 as a bound parameter, never interpolated into SQL text. The order
 upsert is monotonic, so replaying an older snapshot cannot move
 captured or refunded totals backwards or unship an order, and the
-daily summary upsert stores net as captured minus refunded. No
-third party driver is required: the plan can be handed to a
-deployment driver, and `replay_into_sqlite` exercises the same plan
-offline against the standard library sqlite module.
+daily summary upsert stores net as captured minus refunded. When
+`PGHOST` is present, `persist_result` connects through
+`pg8000.dbapi` and executes the plan in one transaction, closing
+the cursor and connection on every path. `replay_into_sqlite`
+exercises the same plan offline against the sqlite module.
+
+When `REDIS_HOST` is present, `cache_result` connects through
+`redis.Redis` and stores the daily summary and full result with
+`setex`, the order ids with `sadd`, after deleting stale keys, and
+reads the summary back with `get`. The client is closed on every
+path. Without a configured cache host the same contract runs
+against an in process store for local unit work.
+
+The HTTP service is a `ThreadingHTTPServer` listening on TCP. It
+receives the pipeline entry point and the persistence, cache and
+health callbacks by injection from `app.pipeline`, so every request
+reduces through the same `run_pipeline` as the library path:
+
+- `GET /health` returns dependency health. Postgres health is a
+  real `SELECT 1` through pg8000 and Redis health is a real `PING`
+  through redis-py, each when its host variable is configured.
+- `POST /pipeline` accepts `{"events": [...]}` or a bare event
+  list, reduces it, persists and caches the result when configured,
+  and returns `{"result": ..., "persisted": ..., "cached": ...}`.
+- `GET /summary` returns the latest daily summary rows.
+- `GET /orders/<order_id>` returns one order state row.
+
+`python3 -m app serve` starts the service on `API_HOST` and
+`API_PORT`. The file form, `python3 -m app INPUT OUTPUT_DIR`,
+persists and caches after writing outputs when `PGHOST` or
+`REDIS_HOST` is configured. Driver versions are pinned in
+`requirements.lock`: `pg8000==1.31.2` and `redis==5.2.1`, with
+their transitive dependencies locked alongside.

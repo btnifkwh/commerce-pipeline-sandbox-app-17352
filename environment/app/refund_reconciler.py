@@ -26,12 +26,7 @@ class RefundReconciler:
     postings: list = field(default_factory=list)
 
     def refundable_cents(self, order):
-        """Headroom left before refunds exhaust the order.
-
-        Legacy cap: headroom is measured against the order total,
-        so a partly captured order can refund money that was never
-        captured as long as it stays under the total.
-        """
+        """Headroom left before refunds exhaust the order."""
         return order["total_cents"] - order["refunded_cents"]
 
     def check(self, order, cents):

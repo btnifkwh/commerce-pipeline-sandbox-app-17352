@@ -82,13 +82,7 @@ class Envelope:
         return self.kind in MONEY_TYPES
 
     def canonical_key(self):
-        """Ordering key for reduction.
-
-        Legacy key: the calendar date leads, then type priority,
-        then event id.  Two events on the same day therefore reduce
-        in priority order even when their clock times say the
-        payment landed hours after the shipment attempt.
-        """
+        """Ordering key for reduction."""
         return (self.date, self.priority, self.event_id)
 
     def partition_key(self):

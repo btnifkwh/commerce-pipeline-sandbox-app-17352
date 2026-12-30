@@ -57,7 +57,6 @@ def build_events():
             emit("refund_issued", order_id, min(day + 2, 28), 13,
                  amount=money(max(1, total // 10)))
         if index % 17 == 16:
-            # Impossible on purpose: refund far beyond captures.
             emit("refund_issued", order_id, min(day + 2, 28), 14,
                  amount=money(total * 3))
         if index % 23 == 22:
@@ -66,11 +65,7 @@ def build_events():
             bad = emit("payment_captured", order_id, day, 16, amount="9.99")
             bad["currency"] = "EUR"
 
-    # Shuffle arrival order in blocks so reduction order, not arrival
-    # order, decides the result. Keep block size modest so the watermark
-    # only rejects the deliberately late tail below.
-    # Arrival roughly follows event time, shuffled within each day, so
-    # the watermark only rejects the deliberately late tail below.
+    # Arrival roughly follows event time, shuffled within each day.
     events.sort(key=lambda e: e["occurred_at"][:10])
     shuffled = []
     start = 0
@@ -85,8 +80,8 @@ def build_events():
         start = end
     events = shuffled
 
-    # Deliberately late refunds: January 2 events arriving after the
-    # stream has advanced well past January 5.
+    # January 2 refunds arriving after the stream has advanced
+    # well past January 5.
     for index in range(300):
         order_id = "ord-%04d" % (index + 1)
         seq += 1

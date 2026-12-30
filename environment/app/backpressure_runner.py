@@ -46,13 +46,7 @@ class BackpressureRunner:
             yield self._prepare(batch)
 
     def _prepare(self, batch):
-        """Prepare one batch for the handler.
-
-        Legacy preparation sorts each batch by event id so logs
-        read in a tidy order.  That silently rewrites arrival
-        order at every batch boundary, which changes which repeat
-        delivery wins and which events the watermark calls late.
-        """
+        """Prepare one batch for the handler."""
         def sort_key(item):
             if isinstance(item, dict):
                 return str(item.get("event_id") or "")

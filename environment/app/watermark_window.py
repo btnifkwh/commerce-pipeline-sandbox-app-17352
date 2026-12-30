@@ -32,12 +32,7 @@ class WatermarkTracker:
         return self.newest_date - timedelta(days=self.lag_days)
 
     def is_late(self, envelope):
-        """Decide whether an envelope falls behind the watermark.
-
-        Legacy boundary: an event dated exactly on the watermark
-        is treated as late, even though that day is still open for
-        recomputation under the contract.
-        """
+        """Decide whether an envelope falls behind the watermark."""
         mark = self.watermark
         if mark is None:
             return False

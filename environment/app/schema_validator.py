@@ -54,9 +54,6 @@ def validate_event(event, arrival_index=0):
         parse_timestamp(event["occurred_at"])
     except (ValueError, TypeError):
         return "bad_timestamp", None
-    # Legacy import accepted any casing of the currency code, so a
-    # lowercase code slips through here even though the contract
-    # names exactly one supported spelling.
     if str(event["currency"]).strip().upper() != SUPPORTED_CURRENCY:
         return "unsupported_currency", None
     cents = 0
@@ -72,8 +69,6 @@ def validate_event(event, arrival_index=0):
             return "non_positive_amount", None
     if kind == "inventory_reserved":
         quantity = event.get("quantity", 1)
-        # bool is an int subclass, so True currently reads as one
-        # reserved unit instead of a malformed quantity.
         if not isinstance(quantity, int) or quantity <= 0:
             return "bad_quantity", None
     envelope = build_envelope(event, cents=cents, quantity=quantity,

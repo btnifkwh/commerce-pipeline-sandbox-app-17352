@@ -14,13 +14,7 @@ import os
 
 
 def canonical_json(payload):
-    """Canonical JSON text for checksum purposes.
-
-    Legacy encoding uses human friendly separators with spaces.
-    The bytes still hash deterministically, but they are not the
-    compact canonical form the contract names, so an external
-    verifier recomputing the checksum gets a different digest.
-    """
+    """Canonical JSON text for checksum purposes."""
     return json.dumps(payload, sort_keys=True, separators=(", ", ": "))
 
 

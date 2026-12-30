@@ -1,4 +1,5 @@
 name: commerce-pipeline-rebuild
+version: 3.0.0
 category: B4
 domain: commerce transactions
 difficulty: hard
@@ -7,17 +8,23 @@ description: >-
   repeat deliveries, quarantines invalid and impossible events with
   reason codes, applies a two day late event watermark, keeps money
   in exact integer cents, persists through a parameterized Postgres
-  sink, and emits a deterministic daily summary with checksums.
+  sink with the pg8000 driver, caches through Redis, serves over
+  HTTP, and emits a deterministic daily summary with checksums.
 instruction: instruction.md
 environment:
   workspace: environment
   entrypoint: environment/app/pipeline.py
   modules: environment/app
   fixtures: environment/fixtures/events.jsonl
+  requirements: requirements.lock
   database:
-    image: postgres:16-alpine
-    migrations: environment/db/migrations
+    image: postgres:16.4-alpine
     init: environment/db/init
+  cache:
+    image: redis:7.2-alpine
+  api:
+    command: python3 -m app serve
+    health: /health
 solution:
   solve: solution/solve.sh
   reference_patch: solution/reference.patch
@@ -27,15 +34,19 @@ tests:
   behavior: tests/test_outputs.py
   anti_cheat: tests/test_anti_cheat.py
   infrastructure: tests/test_infrastructure.py
+  live_integration: tests/test_live_integration.py
 verification:
   entrypoint: audit/verify_all.sh
   manifest: audit/SHA256SUMS
+  live_env: REQUIRE_LIVE_INFRA
 milestones:
   dag: milestones/DAG.json
-  checkpoints: milestones/checkpoints
+  checkpoints: checkpoints
 runtime:
   language: python
   python_version: "3.12.7"
-  dependencies: []
-  network: none
-  timeout_seconds: 600
+  dependencies:
+    - pg8000==1.31.2
+    - redis==5.2.1
+  network: internal
+  timeout_seconds: 900

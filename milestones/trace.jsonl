@@ -1,4 +1,0 @@
-{"exit_code": 0, "input_tokens": 2660, "milestone_id": "m1", "output_tokens": 8, "summary": "module surface and schema checks pass", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 102}
-{"exit_code": 0, "input_tokens": 3672, "milestone_id": "m2", "output_tokens": 8, "summary": "reference dedupe, watermark and guard checks pass", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 163}
-{"exit_code": 0, "input_tokens": 1574, "milestone_id": "m3", "output_tokens": 8, "summary": "alternative summary, container and sink checks pass", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 123}
-{"exit_code": 0, "input_tokens": 2734, "milestone_id": "m4", "output_tokens": 4, "summary": "mutation and negative control evidence passes", "timestamp": "2026-12-30T05:14:11Z", "wait_ms": 39}

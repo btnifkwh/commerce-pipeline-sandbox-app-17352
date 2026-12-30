@@ -13,7 +13,7 @@
 # With no argument the workspace containing this script is
 # patched.  With a path argument that copy is patched instead;
 # the path may name the copy root or its environment directory.
-# No network, no extra tooling, standard library only.
+# Applies a patch to a workspace copy with the shipped applier.
 set -eu
 SCRIPT_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "$#" -ge 1 ]; then

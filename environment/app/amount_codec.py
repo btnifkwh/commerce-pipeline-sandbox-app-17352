@@ -4,10 +4,9 @@ Amounts cross every module boundary in this package: the schema
 validator turns wire strings into cents, the order ledger compares
 captures against totals, the refund reconciler caps refunds, and the
 metrics exporter sums daily buckets.  Keeping the conversion in one
-place means a parsing decision here changes behaviour everywhere,
-which is exactly why the legacy float path below is dangerous: a
-value such as a three decimal string is silently rounded instead of
-rejected, and binary float drift can move a cent across a guard.
+place means a parsing decision here changes behaviour in every
+stage at once.  The contract in instruction.md defines the
+accepted wire forms and the rejection rules for this conversion.
 """
 
 import re
@@ -17,13 +16,7 @@ CENTS_PER_UNIT = 100
 
 
 def parse_amount_cents(value):
-    """Convert a wire amount to integer cents.
-
-    Legacy behaviour kept for compatibility with the first import
-    job: numbers are accepted as well as strings, and the value is
-    routed through float rounding.  Callers that need exact decimal
-    semantics must not rely on this function yet.
-    """
+    """Convert a wire amount to integer cents."""
     if value is None:
         raise ValueError("amount is required")
     if isinstance(value, str):

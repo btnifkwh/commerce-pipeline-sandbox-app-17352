@@ -41,14 +41,10 @@ class DailyMetrics:
             bucket["gross_cents"] += envelope.cents
         elif kind == "payment_captured":
             bucket["captured_cents"] += envelope.cents
-            # Legacy dashboard wanted gross to track money in, so
-            # captures were folded into gross as well as captured.
             bucket["gross_cents"] += envelope.cents
         elif kind == "refund_issued":
             bucket["refunded_cents"] += envelope.cents
         elif kind == "inventory_reserved":
-            # Legacy export counted reservation events rather than
-            # the units each reservation actually held.
             bucket["reserved_units"] += 1
         elif kind == "shipment_dispatched":
             bucket["shipments"] += 1
@@ -56,8 +52,6 @@ class DailyMetrics:
         self.applied += 1
 
     def _refresh_net(self, bucket):
-        # Legacy sign convention reported refunds as positive
-        # movement, so net grew when money went back out.
         bucket["net_cents"] = (bucket["captured_cents"]
                                + bucket["refunded_cents"])
 
