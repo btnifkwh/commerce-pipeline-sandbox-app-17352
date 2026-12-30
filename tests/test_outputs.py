@@ -325,5 +325,119 @@ class SummaryTest(unittest.TestCase):
             self.assertEqual(summary[0]["net_cents"], 1200)
 
 
+class CoupledStageTest(unittest.TestCase):
+    """Cases where two pipeline stages must agree with each other."""
+
+    def test_lowercase_currency_is_not_the_supported_spelling(self):
+        bad = ev("x1", "order_created", amount="1.00")
+        bad["currency"] = "usd"
+        self.assertEqual(reasons(run_pipeline([bad])),
+                         [("x1", "unsupported_currency")])
+
+    def test_mutated_repeat_with_bad_payload_still_counts_duplicate(self):
+        events = [
+            ev("o1", "order_created", amount="10.00"),
+            ev("o1", "order_created", amount="not money"),
+        ]
+        result = run_pipeline(events)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["quarantine"], [])
+        self.assertEqual(result["orders"]["ord-1"]["total_cents"], 1000)
+
+    def test_first_delivery_wins_even_when_first_is_invalid(self):
+        events = [
+            ev("o1", "order_created", amount="bad"),
+            ev("o1", "order_created", amount="10.00"),
+        ]
+        result = run_pipeline(events)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(reasons(result), [("o1", "bad_amount")])
+        self.assertEqual(result["orders"], {})
+
+    def test_same_day_clock_order_decides_shipment_guard(self):
+        early_shipment = run_pipeline([
+            ev("o1", "order_created", hour=8, amount="10.00"),
+            ev("s1", "shipment_dispatched", hour=9),
+            ev("p1", "payment_captured", hour=12, amount="10.00"),
+        ])
+        self.assertEqual(reasons(early_shipment),
+                         [("s1", "shipment_before_paid")])
+        self.assertEqual(early_shipment["orders"]["ord-1"]["status"], "paid")
+
+    def test_refund_capped_by_captured_not_by_total(self):
+        result = run_pipeline([
+            ev("o1", "order_created", amount="100.00"),
+            ev("p1", "payment_captured", hour=11, amount="40.00"),
+            ev("r1", "refund_issued", hour=12, amount="40.01"),
+        ])
+        self.assertEqual(reasons(result),
+                         [("r1", "refund_exceeds_captured")])
+        self.assertEqual(result["orders"]["ord-1"]["refunded_cents"], 0)
+
+    def test_mostly_paid_order_still_cannot_ship(self):
+        result = run_pipeline([
+            ev("o1", "order_created", amount="10.00"),
+            ev("p1", "payment_captured", hour=11, amount="9.50"),
+            ev("s1", "shipment_dispatched", hour=12),
+        ])
+        self.assertEqual(reasons(result), [("s1", "shipment_before_paid")])
+        self.assertFalse(result["orders"]["ord-1"]["shipped"])
+
+    def test_reserved_units_sum_quantities_not_events(self):
+        result = run_pipeline([
+            ev("o1", "order_created", amount="10.00"),
+            ev("i1", "inventory_reserved", quantity=3),
+            ev("i2", "inventory_reserved", quantity=4),
+        ])
+        self.assertEqual(result["daily_summary"][0]["reserved_units"], 7)
+        self.assertEqual(result["orders"]["ord-1"]["reserved_units"], 7)
+
+    def test_process_file_arrival_order_survives_batch_boundary(self):
+        events = [ev("o0", "order_created", oid="ord-0", day=10,
+                     amount="10.00")]
+        for index in range(600):
+            events.append(ev("f%04d" % index, "order_created",
+                             oid="ord-f%04d" % index, day=10,
+                             amount="1.00"))
+        # A repeat of the first delivery and a late refund both sit
+        # beyond the first intake batch.  Arrival order, not batch
+        # sorting, must decide duplicate and late handling.
+        events.append(ev("o0", "order_created", oid="ord-0", day=10,
+                         amount="99.00"))
+        events.append(ev("late1", "refund_issued", oid="ord-0", day=5,
+                         amount="1.00"))
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "events.jsonl")
+            with open(source, "w", encoding="utf-8") as fh:
+                for event in events:
+                    fh.write(json.dumps(event) + "\n")
+            result = process_file(source, os.path.join(tmp, "out"))
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["late_events"], ["late1"])
+        self.assertEqual(result["orders"]["ord-0"]["total_cents"], 1000)
+        self.assertEqual(result["orders"]["ord-0"]["refunded_cents"], 0)
+
+    def test_process_file_batch_must_not_sort_by_event_id(self):
+        # One full intake batch: day 5 orders first in arrival
+        # order, then a day 10 order whose id sorts before all of
+        # them.  Sorting the batch by id would move the day 10
+        # event first and turn every day 5 event late.
+        events = []
+        for index in range(511):
+            events.append(ev("z%04d" % index, "order_created",
+                             oid="ord-z%04d" % index, day=5,
+                             amount="1.00"))
+        events.append(ev("a0000", "order_created", oid="ord-a",
+                         day=10, amount="1.00"))
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "events.jsonl")
+            with open(source, "w", encoding="utf-8") as fh:
+                for event in events:
+                    fh.write(json.dumps(event) + "\n")
+            result = process_file(source, os.path.join(tmp, "out"))
+        self.assertEqual(result["late_events"], [])
+        self.assertEqual(len(result["orders"]), 512)
+
+
 if __name__ == "__main__":
     unittest.main()

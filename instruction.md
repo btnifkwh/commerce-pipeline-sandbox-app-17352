@@ -1,14 +1,36 @@
 # Commerce transaction pipeline rebuild
 
-Rebuild the event pipeline in `environment/app/pipeline.py` so that a messy
+Rebuild the event pipeline under `environment/app/` so that a messy
 commerce event stream reduces to one deterministic, auditable result.
 Order, payment, refund, inventory and shipment events arrive out of order,
 some deliveries repeat, some amounts would drift if handled as floats, and
 some events arrive too late to rewrite a closed day.
 
+The starting codebase is a real multi module package, and the defects
+are coupled across its stages rather than isolated in one file:
+
+- `amount_codec.py` parses and formats money.
+- `event_envelope.py` normalizes deliveries and owns canonical order.
+- `schema_validator.py` applies the validation contract below.
+- `idempotency_store.py` claims deliveries so the first one wins.
+- `watermark_window.py` tracks the late event watermark.
+- `order_ledger_agg.py` applies order state transitions.
+- `refund_reconciler.py` posts refunds against captured money.
+- `dlq_replay.py` collects quarantine rows in their two lanes.
+- `metrics_exporter.py` folds applied events into daily buckets.
+- `backpressure_runner.py` feeds file intake in bounded batches.
+- `serialization.py` writes deterministic outputs and checksums.
+- `pipeline_config.py` holds the contract defaults.
+- `pg_sink.py` turns a result into parameterized Postgres statements
+  for the schema in `environment/db/migrations/`.
+- `pipeline.py` composes the stages behind the public API.
+
+Fix the stages so the whole contract holds at once. A fix in one
+module that another module quietly undoes does not count.
+
 ## Public API
 
-Keep these two entry points:
+Keep these three entry points:
 
 - `parse_amount_cents(value) -> int`
 - `run_pipeline(events) -> dict`
@@ -45,10 +67,11 @@ when present and `None` otherwise. Reasons:
   not a dict.
 - `unknown_type`: the type is not one of the five known types.
 - `bad_timestamp`: `occurred_at` cannot be parsed.
-- `unsupported_currency`: currency is not `USD`.
+- `unsupported_currency`: currency is not exactly `USD`.
 - `bad_amount`: a money amount cannot be parsed as exact cents.
 - `non_positive_amount`: a money amount is zero or negative.
-- `bad_quantity`: quantity is not a positive integer.
+- `bad_quantity`: quantity is not a positive integer (booleans count
+  as malformed, not as one unit).
 
 ## Deduplication
 
@@ -108,3 +131,31 @@ reduction order) and change nothing:
 
 Two runs over the same input must produce byte identical output files.
 No network, no wall clock, no randomness, standard library only.
+
+## Intake order
+
+`process_file` may read in bounded batches, but batching must never
+reorder deliveries. Deduplication and the watermark read arrival
+order across the whole file, including across batch boundaries.
+
+## Persistence adapter
+
+`environment/db/migrations/001_core_tables.sql` defines the Postgres
+schema: order state, event ledger, daily summary, quarantine rows,
+late events and partition checksums, with integer cent columns and
+checks that captures never exceed the total, refunds never exceed
+captures, and daily net equals captured minus refunded.
+`docker-compose.yml` runs a real `postgres:16-alpine` service whose
+init directory applies those migrations, with a healthcheck the app
+service waits on. The solver image itself carries only the starting
+code, fixtures, schema and this instruction.
+
+`app.pg_sink.build_statement_plan(result)` returns ordered
+parameterized statements for a pipeline result. Every value travels
+as a bound parameter, never interpolated into SQL text. The order
+upsert is monotonic, so replaying an older snapshot cannot move
+captured or refunded totals backwards or unship an order, and the
+daily summary upsert stores net as captured minus refunded. No
+third party driver is required: the plan can be handed to a
+deployment driver, and `replay_into_sqlite` exercises the same plan
+offline against the standard library sqlite module.

@@ -17,6 +17,12 @@ def parse_patch(text):
     current = None
     hunk = None
     for line in text.splitlines():
+        if line.startswith("diff --git ") or line.startswith("--- "):
+            # File header for the next section.  Without this the
+            # --- line would be read as a deletion in the previous
+            # file hunk, which only multi file patches expose.
+            hunk = None
+            continue
         if line.startswith("+++ "):
             path = line[4:].strip().split("\t")[0]
             if path.startswith("b/"):

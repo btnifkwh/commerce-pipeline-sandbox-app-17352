@@ -1,269 +1,796 @@
-diff --git a/environment/app/pipeline.py b/environment/app/pipeline.py
-index d93b00d..02fd978 100644
---- a/environment/app/pipeline.py
-+++ b/environment/app/pipeline.py
-@@ -1,74 +1,224 @@
--"""Baseline commerce event pipeline (intentionally incomplete).
-+"""Alternative commerce pipeline: Decimal money, dataclass order state.
- 
--This starting point sums amounts with floats in arrival order. It does not
--deduplicate deliveries, quarantine impossible transitions, apply a late
--event watermark, or rebuild order state. The task is to replace it with a
--deterministic reducer that satisfies instruction.md.
-+Same contract as instruction.md, reached by a different route. Amounts go
-+through Decimal with an explicit exponent check, accepted events are
-+grouped per order before reduction, and daily buckets are accumulated in
-+a plain dict keyed by ISO date.
+--- a/environment/app/amount_codec.py
++++ b/environment/app/amount_codec.py
+@@ -5,40 +5,43 @@
+ captures against totals, the refund reconciler caps refunds, and the
+ metrics exporter sums daily buckets.  Keeping the conversion in one
+ place means a parsing decision here changes behaviour everywhere,
+-which is exactly why the legacy float path below is dangerous: a
+-value such as a three decimal string is silently rounded instead of
+-rejected, and binary float drift can move a cent across a guard.
++which is why parsing goes through Decimal with an exponent check:
++a three decimal string is rejected instead of rounded.
  """
-+import hashlib
- import json
- import os
-+from dataclasses import dataclass, field
-+from datetime import datetime, timedelta, timezone
+ 
+ import re
 +from decimal import Decimal, InvalidOperation
-+
-+TYPES = ("order_created", "inventory_reserved", "payment_captured",
-+         "shipment_dispatched", "refund_issued")
-+MONEY = {"order_created", "payment_captured", "refund_issued"}
+ 
+-AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d+)?$")
++AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d{1,2})?$")
+ CENTS_PER_UNIT = 100
  
  
  def parse_amount_cents(value):
--    return int(round(float(value) * 100))
-+    if not isinstance(value, str) or isinstance(value, bool):
-+        raise ValueError("decimal string required")
+-    """Convert a wire amount to integer cents.
++    """Convert a decimal string to exact integer cents via Decimal.
+ 
+-    Legacy behaviour kept for compatibility with the first import
+-    job: numbers are accepted as well as strings, and the value is
+-    routed through float rounding.  Callers that need exact decimal
+-    semantics must not rely on this function yet.
++    The exponent of the parsed Decimal decides exactness: anything
++    finer than two decimal places is rejected, and non string
++    inputs never reach the parser.
+     """
+-    if value is None:
+-        raise ValueError("amount is required")
+-    if isinstance(value, str):
+-        text = value.strip()
+-        if not text:
+-            raise ValueError("amount is empty")
+-        try:
+-            number = float(text)
+-        except ValueError:
+-            raise ValueError("amount is not numeric: %r" % value)
+-    elif isinstance(value, (int, float, bool)):
+-        number = float(value)
+-    else:
+-        raise ValueError("amount has unsupported type: %r" % type(value))
+-    return int(round(number * CENTS_PER_UNIT))
++    if isinstance(value, bool) or not isinstance(value, str):
++        raise ValueError("amount must be a decimal string")
 +    text = value.strip()
-+    if (not text or text.count(".") > 1 or text.startswith(".")
-+            or text.endswith(".") or text.startswith("+")
-+            or any(not (ch.isdigit() or ch in ".-") for ch in text)):
-+        raise ValueError("not a plain decimal: %r" % value)
++    if (not text or text.startswith("+") or text.startswith(".")
++            or text.endswith(".") or text.count(".") > 1
++            or any(not (ch.isdigit() or ch in ".-") for ch in text)
++            or text.count("-") > 1
++            or ("-" in text and not text.startswith("-"))):
++        raise ValueError("amount is not a plain decimal: %r" % value)
 +    try:
 +        amount = Decimal(text)
 +    except InvalidOperation:
-+        raise ValueError("not a decimal: %r" % value)
-+    if not amount.is_finite():
-+        raise ValueError("not finite")
-+    exponent = amount.as_tuple().exponent
-+    if exponent < -2:
-+        raise ValueError("more than two decimal places")
-+    cents = amount * 100
++        raise ValueError("amount is not a decimal: %r" % value)
++    if not amount.is_finite() or amount.as_tuple().exponent < -2:
++        raise ValueError("amount has more than two decimal places")
++    cents = amount * CENTS_PER_UNIT
 +    if cents != cents.to_integral_value():
-+        raise ValueError("fractional cents")
++        raise ValueError("amount has fractional cents")
 +    return int(cents)
-+
-+
-+@dataclass
-+class Order:
-+    total: int
-+    captured: int = 0
-+    refunded: int = 0
-+    reserved: int = 0
-+    shipped: bool = False
-+
-+    def as_dict(self):
-+        if self.shipped:
-+            status = "shipped"
-+        elif self.refunded and self.refunded == self.captured:
-+            status = "refunded"
-+        elif self.refunded:
-+            status = "partially_refunded"
-+        elif self.captured == self.total:
-+            status = "paid"
-+        elif self.captured:
-+            status = "partially_paid"
-+        else:
-+            status = "created"
-+        return {
-+            "status": status, "total_cents": self.total,
-+            "captured_cents": self.captured, "refunded_cents": self.refunded,
-+            "reserved_units": self.reserved, "shipped": self.shipped,
-+        }
-+
-+
-+def _moment(raw):
-+    text = raw.strip()
-+    if text.endswith("Z"):
-+        text = text[:-1] + "+00:00"
-+    parsed = datetime.fromisoformat(text)
-+    if parsed.tzinfo is None:
-+        parsed = parsed.replace(tzinfo=timezone.utc)
-+    return parsed.astimezone(timezone.utc)
-+
-+
-+def _check(event):
-+    if not isinstance(event, dict):
-+        return "missing_field", None
-+    for name in ("event_id", "type", "order_id", "occurred_at", "currency"):
-+        value = event.get(name)
-+        if value is None or (isinstance(value, str) and value.strip() == ""):
-+            return "missing_field", None
-+    if event["type"] not in TYPES:
-+        return "unknown_type", None
-+    try:
-+        moment = _moment(event["occurred_at"])
-+    except Exception:
-+        return "bad_timestamp", None
-+    if event["currency"] != "USD":
-+        return "unsupported_currency", None
-+    info = {"moment": moment, "day": moment.date(), "cents": 0, "qty": 0}
-+    if event["type"] in MONEY:
-+        if event.get("amount") is None:
-+            return "missing_field", None
-+        try:
-+            info["cents"] = parse_amount_cents(event["amount"])
-+        except ValueError:
-+            return "bad_amount", None
-+        if info["cents"] <= 0:
-+            return "non_positive_amount", None
-+    if event["type"] == "inventory_reserved":
-+        qty = event.get("quantity", 1)
-+        if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1:
-+            return "bad_quantity", None
-+        info["qty"] = qty
-+    return None, info
  
  
- def run_pipeline(events):
--    days = {}
-+    seen = set()
-+    duplicates = 0
-+    quarantine = []
-+    late = []
-+    ready = []
-+    high_water = None
-     for event in events:
--        day = str(event.get("occurred_at", ""))[:10]
--        bucket = days.setdefault(day, {
--            "date": day, "orders": 0, "gross_cents": 0, "captured_cents": 0,
--            "refunded_cents": 0, "net_cents": 0, "reserved_units": 0,
--            "shipments": 0,
-+        eid = event.get("event_id") if isinstance(event, dict) else None
-+        if isinstance(eid, str) and eid.strip():
-+            if eid in seen:
-+                duplicates += 1
-+                continue
-+            seen.add(eid)
-+        reason, info = _check(event)
-+        if reason:
-+            quarantine.append({"event_id": eid, "reason": reason})
-+            continue
-+        if high_water is not None and info["day"] < high_water - timedelta(days=2):
-+            late.append(eid)
-+            continue
-+        high_water = info["day"] if high_water is None else max(high_water, info["day"])
-+        ready.append((info["moment"], TYPES.index(event["type"]), eid, event, info))
+ def format_cents(cents):
+--- a/environment/app/backpressure_runner.py
++++ b/environment/app/backpressure_runner.py
+@@ -11,6 +11,7 @@
+ """
+ 
+ from dataclasses import dataclass, field
++from itertools import islice
+ 
+ 
+ @dataclass
+@@ -35,29 +36,24 @@
+         self.stats = RunnerStats()
+ 
+     def batches(self, items):
+-        """Yield batches from an iterable without materialising it."""
+-        batch = []
+-        for item in items:
+-            batch.append(item)
+-            if len(batch) >= self.batch_size:
+-                yield self._prepare(batch)
+-                batch = []
+-        if batch:
++        """Yield batches from an iterable without materialising it,
++        pulling each batch with islice so the reader never runs
++        ahead of the handler."""
++        iterator = iter(items)
++        while True:
++            batch = list(islice(iterator, self.batch_size))
++            if not batch:
++                return
+             yield self._prepare(batch)
+ 
+     def _prepare(self, batch):
+         """Prepare one batch for the handler.
+ 
+-        Legacy preparation sorts each batch by event id so logs
+-        read in a tidy order.  That silently rewrites arrival
+-        order at every batch boundary, which changes which repeat
+-        delivery wins and which events the watermark calls late.
++        Arrival order is preserved exactly: deduplication and the
++        watermark both read the stream in arrival order, so batch
++        preparation must never reorder deliveries.
+         """
+-        def sort_key(item):
+-            if isinstance(item, dict):
+-                return str(item.get("event_id") or "")
+-            return ""
+-        return sorted(batch, key=sort_key)
++        return list(batch)
+ 
+     def run(self, items, handler):
+         """Feed every batch to handler, preserving handler results."""
+--- a/environment/app/dlq_replay.py
++++ b/environment/app/dlq_replay.py
+@@ -10,6 +10,7 @@
+ which rows could be redriven and in what order.
+ """
+ 
++import heapq
+ from dataclasses import dataclass, field
+ 
+ LANE_VALIDATION = "validation"
+@@ -56,16 +57,16 @@
+             sequence=self._next_sequence()))
+ 
+     def entries(self):
+-        """Contract report rows.
+-
+-        Legacy reporting merges both lanes and sorts by event id
+-        so the report looks tidy in a spreadsheet.  That destroys
+-        both the arrival order of validation failures and the
+-        reduction order of transition failures.
+-        """
+-        merged = self.validation + self.transition
+-        merged.sort(key=lambda row: (str(row.event_id), row.reason))
+-        return [row.as_row() for row in merged]
++        """Contract report rows: validation failures in arrival
++        order, then transition failures in reduction order, merged
++        with a heap keyed by lane and sequence."""
++        tagged = [(0, row.sequence, row) for row in self.validation]
++        tagged += [(1, row.sequence, row) for row in self.transition]
++        heapq.heapify(tagged)
++        rows = []
++        while tagged:
++            rows.append(heapq.heappop(tagged)[2].as_row())
++        return rows
+ 
+     def replay_plan(self):
+         """Rows an operator may redrive, in a safe order."""
+--- a/environment/app/event_envelope.py
++++ b/environment/app/event_envelope.py
+@@ -82,14 +82,9 @@
+         return self.kind in MONEY_TYPES
+ 
+     def canonical_key(self):
+-        """Ordering key for reduction.
+-
+-        Legacy key: the calendar date leads, then type priority,
+-        then event id.  Two events on the same day therefore reduce
+-        in priority order even when their clock times say the
+-        payment landed hours after the shipment attempt.
+-        """
+-        return (self.date, self.priority, self.event_id)
++        """Ordering key for reduction: event time, then type
++        priority for same instant events, then event id."""
++        return (self.moment, self.priority, self.event_id)
+ 
+     def partition_key(self):
+         return self.date_key
+--- a/environment/app/idempotency_store.py
++++ b/environment/app/idempotency_store.py
+@@ -1,35 +1,31 @@
+ """Idempotency store for repeat deliveries.
+ 
+ Producers retry, so the same event id can arrive several times.
+-The store remembers what it has claimed and tells the pipeline
+-whether a delivery is a repeat.  The first delivery wins; repeats
+-are counted and dropped before validation of their payload, the
+-watermark, and the ledger ever see them.
++This implementation keeps claims in a private in memory sqlite
++table with the event id as primary key, which makes first
++delivery wins a database constraint instead of a dict convention
++and gives capacity eviction a simple oldest row delete.  The
++first delivery wins; repeats are counted and dropped before
++validation of their payload, the watermark, and the ledger.
+ """
+ 
+-from collections import OrderedDict
++import sqlite3
+ 
+ from .event_envelope import payload_fingerprint
+ 
+ 
+ class IdempotencyStore:
+-    """In memory claim log keyed by delivery identity.
+-
+-    Legacy keying: a claim is the pair of event id and payload
+-    fingerprint.  An exact retry collapses, but a retry whose
+-    payload was mutated in transit claims a fresh slot and reaches
+-    the ledger a second time.
+-    """
++    """Sqlite backed claim log keyed by event id alone."""
+ 
+     def __init__(self, capacity=100000):
+         self.capacity = capacity
+-        self._claims = OrderedDict()
++        self._db = sqlite3.connect(":memory:")
++        self._db.execute(
++            "CREATE TABLE claims (event_id TEXT PRIMARY KEY, "
++            "fingerprint TEXT NOT NULL)")
+         self.duplicates = 0
+         self.claimed = 0
+         self.evicted = 0
+-
+-    def _key(self, event_id, fingerprint):
+-        return (event_id, fingerprint)
+ 
+     def claim_raw(self, event):
+         """Claim a raw delivery; return True when it is a repeat."""
+@@ -38,37 +34,44 @@
+         event_id = event.get("event_id")
+         if not isinstance(event_id, str) or not event_id.strip():
+             return False
+-        fingerprint = payload_fingerprint(event)
+-        return self.claim(event_id, fingerprint)
++        return self.claim(event_id, payload_fingerprint(event))
+ 
+     def claim(self, event_id, fingerprint=""):
+-        key = self._key(event_id, fingerprint)
+-        if key in self._claims:
++        cursor = self._db.execute(
++            "INSERT OR IGNORE INTO claims (event_id, fingerprint) "
++            "VALUES (?, ?)", (event_id, fingerprint))
++        if cursor.rowcount == 0:
+             self.duplicates += 1
+-            self._claims.move_to_end(key)
+             return True
+-        self._claims[key] = fingerprint
+         self.claimed += 1
+-        while len(self._claims) > self.capacity:
+-            self._claims.popitem(last=False)
++        resident = self._db.execute(
++            "SELECT COUNT(*) FROM claims").fetchone()[0]
++        while resident > self.capacity:
++            self._db.execute(
++                "DELETE FROM claims WHERE rowid = "
++                "(SELECT MIN(rowid) FROM claims)")
+             self.evicted += 1
++            resident -= 1
+         return False
+ 
+     def seen(self, event_id, fingerprint=""):
+-        return self._key(event_id, fingerprint) in self._claims
++        row = self._db.execute(
++            "SELECT 1 FROM claims WHERE event_id = ?",
++            (event_id,)).fetchone()
++        return row is not None
+ 
+     def snapshot(self):
+-        return {
+-            "claimed": self.claimed,
+-            "duplicates": self.duplicates,
+-            "evicted": self.evicted,
+-            "resident": len(self._claims),
+-            "capacity": self.capacity,
+-        }
++        resident = self._db.execute(
++            "SELECT COUNT(*) FROM claims").fetchone()[0]
++        return {"claimed": self.claimed,
++                "duplicates": self.duplicates,
++                "evicted": self.evicted,
++                "resident": resident,
++                "capacity": self.capacity}
+ 
+     def restore(self, rows):
+         """Rebuild claim state from exported (event_id, hash) rows."""
+-        self._claims.clear()
++        self._db.execute("DELETE FROM claims")
+         self.claimed = 0
+         self.duplicates = 0
+         self.evicted = 0
+@@ -77,8 +80,9 @@
+         return self.snapshot()
+ 
+     def export_rows(self):
+-        return [(event_id, fingerprint)
+-                for (event_id, fingerprint) in self._claims]
++        return self._db.execute(
++            "SELECT event_id, fingerprint FROM claims "
++            "ORDER BY rowid").fetchall()
+ 
+     def merge(self, other):
+         """Fold another store into this one, counting collisions."""
+--- a/environment/app/metrics_exporter.py
++++ b/environment/app/metrics_exporter.py
+@@ -1,11 +1,14 @@
+ """Daily aggregation and metrics export.
+ 
+-The exporter folds applied envelopes into one bucket per UTC
+-date.  Attribution follows the applied event date, never the
+-arrival date, so a late but accepted event recomputes its own
++The exporter keeps the applied envelope journal and recomputes
++daily buckets from it whenever a summary is requested, grouping
++by event date.  Attribution follows the applied event date, never
++the arrival date, so a late but accepted event recomputes its own
+ day.  Buckets only exist for dates with at least one applied
+ event; quarantined and late rows contribute nothing here.
+ """
 +
-+    ready.sort(key=lambda row: (row[0], row[1], row[2]))
-+    orders = {}
-+    buckets = {}
-+    failures = []
-+
-+    def bucket(day):
-+        return buckets.setdefault(day.isoformat(), {
-+            "date": day.isoformat(), "orders": 0, "gross_cents": 0,
-+            "captured_cents": 0, "refunded_cents": 0, "net_cents": 0,
-+            "reserved_units": 0, "shipments": 0,
-         })
--        amount = 0
--        try:
--            amount = parse_amount_cents(event.get("amount", "0"))
--        except Exception:
--            amount = 0
--        kind = event.get("type")
-+
-+    for _moment_value, _prio, eid, event, info in ready:
-+        kind = event["type"]
-+        oid = event["order_id"]
-         if kind == "order_created":
++from collections import defaultdict
+ 
+ from .serialization import checksum_payload
+ 
+@@ -21,51 +24,43 @@
+ 
+ 
+ class DailyMetrics:
+-    """Accumulates daily buckets from applied envelopes."""
++    """Recomputes daily buckets from the applied journal."""
+ 
+     def __init__(self):
+-        self.buckets = {}
++        self.journal = []
+         self.applied = 0
+ 
+-    def _bucket(self, date_key):
+-        if date_key not in self.buckets:
+-            self.buckets[date_key] = empty_bucket(date_key)
+-        return self.buckets[date_key]
++    @property
++    def buckets(self):
++        return {row["date"]: row for row in self.summary()}
+ 
+     def record(self, envelope):
+-        """Fold one applied envelope into its date bucket."""
+-        bucket = self._bucket(envelope.date_key)
+-        kind = envelope.kind
+-        if kind == "order_created":
 -            bucket["orders"] += 1
--            bucket["gross_cents"] += amount
-+            if oid in orders:
-+                failures.append({"event_id": eid, "reason": "duplicate_order"})
-+                continue
-+            orders[oid] = Order(total=info["cents"])
-+            day_bucket = bucket(info["day"])
-+            day_bucket["orders"] += 1
-+            day_bucket["gross_cents"] += info["cents"]
-+            continue
-+        order = orders.get(oid)
-+        if order is None:
-+            failures.append({"event_id": eid, "reason": "unknown_order"})
-+            continue
-+        if kind == "inventory_reserved" and order.shipped:
-+            failures.append({"event_id": eid, "reason": "inventory_after_shipment"})
-+        elif kind == "inventory_reserved":
-+            order.reserved += info["qty"]
-+            bucket(info["day"])["reserved_units"] += info["qty"]
-+        elif kind == "payment_captured" and order.captured + info["cents"] > order.total:
-+            failures.append({"event_id": eid, "reason": "overpayment"})
-         elif kind == "payment_captured":
--            bucket["captured_cents"] += amount
-+            order.captured += info["cents"]
-+            bucket(info["day"])["captured_cents"] += info["cents"]
-+        elif kind == "refund_issued" and order.refunded + info["cents"] > order.captured:
-+            failures.append({"event_id": eid, "reason": "refund_exceeds_captured"})
-         elif kind == "refund_issued":
--            bucket["refunded_cents"] += amount
+-            bucket["gross_cents"] += envelope.cents
+-        elif kind == "payment_captured":
+-            bucket["captured_cents"] += envelope.cents
+-            # Legacy dashboard wanted gross to track money in, so
+-            # captures were folded into gross as well as captured.
+-            bucket["gross_cents"] += envelope.cents
+-        elif kind == "refund_issued":
+-            bucket["refunded_cents"] += envelope.cents
 -        elif kind == "inventory_reserved":
--            bucket["reserved_units"] += int(event.get("quantity", 1))
-+            order.refunded += info["cents"]
-+            bucket(info["day"])["refunded_cents"] += info["cents"]
-+        elif kind == "shipment_dispatched" and order.shipped:
-+            failures.append({"event_id": eid, "reason": "duplicate_shipment"})
-+        elif kind == "shipment_dispatched" and order.captured < order.total:
-+            failures.append({"event_id": eid, "reason": "shipment_before_paid"})
-         elif kind == "shipment_dispatched":
+-            # Legacy export counted reservation events rather than
+-            # the units each reservation actually held.
+-            bucket["reserved_units"] += 1
+-        elif kind == "shipment_dispatched":
 -            bucket["shipments"] += 1
--        bucket["net_cents"] = bucket["captured_cents"] - bucket["refunded_cents"]
--    summary = [days[d] for d in sorted(days) if d]
-+            order.shipped = True
-+            bucket(info["day"])["shipments"] += 1
+-        self._refresh_net(bucket)
++        """Append one applied envelope to the journal."""
++        self.journal.append(envelope)
+         self.applied += 1
+ 
+-    def _refresh_net(self, bucket):
+-        # Legacy sign convention reported refunds as positive
+-        # movement, so net grew when money went back out.
+-        bucket["net_cents"] = (bucket["captured_cents"]
+-                               + bucket["refunded_cents"])
+-
+     def summary(self):
++        grouped = defaultdict(list)
++        for envelope in self.journal:
++            grouped[envelope.date_key].append(envelope)
+         rows = []
+-        for date_key in sorted(self.buckets):
+-            bucket = dict(self.buckets[date_key])
+-            self._refresh_net(bucket)
++        for date_key in sorted(grouped):
++            bucket = empty_bucket(date_key)
++            for envelope in grouped[date_key]:
++                kind = envelope.kind
++                if kind == "order_created":
++                    bucket["orders"] += 1
++                    bucket["gross_cents"] += envelope.cents
++                elif kind == "payment_captured":
++                    bucket["captured_cents"] += envelope.cents
++                elif kind == "refund_issued":
++                    bucket["refunded_cents"] += envelope.cents
++                elif kind == "inventory_reserved":
++                    bucket["reserved_units"] += envelope.quantity
++                elif kind == "shipment_dispatched":
++                    bucket["shipments"] += 1
++            bucket["net_cents"] = (bucket["captured_cents"]
++                                   - bucket["refunded_cents"])
+             rows.append(bucket)
+         return rows
+ 
+@@ -75,10 +70,11 @@
+ 
+     def totals(self):
+         totals = {name: 0 for name in BUCKET_FIELDS[1:]}
+-        for row in self.summary():
++        rows = self.summary()
++        for row in rows:
+             for name in totals:
+                 totals[name] += row[name]
+-        totals["days"] = len(self.buckets)
++        totals["days"] = len(rows)
+         totals["applied"] = self.applied
+         return totals
+ 
+--- a/environment/app/order_ledger_agg.py
++++ b/environment/app/order_ledger_agg.py
+@@ -1,21 +1,15 @@
+ """Order ledger: state transitions for accepted envelopes.
+ 
+-The ledger owns order state.  It receives envelopes in canonical
+-reduction order and either applies them, mutating exactly one
+-order, or rejects them with a transition reason and changes
+-nothing.  Money guards live here and in the refund reconciler;
++The ledger owns order journals.  It receives envelopes in
++canonical reduction order and either appends them to the order
++journal or rejects them with a transition reason, leaving the
++journal untouched.  Money guards live here and in the refund reconciler;
+ status derivation is a pure function of the money and shipment
+ fields so replaying the same journal always lands on the same
+ status.
+ """
+ 
+ from .refund_reconciler import RefundReconciler
+-
+-# Legacy tolerance from the float era: captures may overshoot the
+-# order total by up to this many cents before anyone complains.
+-OVERPAYMENT_TOLERANCE_CENTS = 100
+-# Legacy fulfilment rule: an order that is mostly paid may ship.
+-SHIPMENT_CAPTURE_RATIO = 0.9
+ 
+ TRANSITION_REASONS = (
+     "unknown_order",
+@@ -42,17 +36,16 @@
+ def refresh_status(order):
+     """Derive status from money and shipment fields.
+ 
+-    Legacy ordering checks refunds before shipment, so a refund
+-    that lands after dispatch rewrites a shipped order back to a
+-    refund status even though the parcel already left.
++    A shipped order keeps the shipped status even when a refund
++    lands afterwards; its money fields still update.
+     """
+-    if order["refunded_cents"] > 0 and \
++    if order["shipped"]:
++        order["status"] = "shipped"
++    elif order["refunded_cents"] > 0 and \
+             order["refunded_cents"] == order["captured_cents"]:
+         order["status"] = "refunded"
+     elif order["refunded_cents"] > 0:
+         order["status"] = "partially_refunded"
+-    elif order["shipped"]:
+-        order["status"] = "shipped"
+     elif order["captured_cents"] == order["total_cents"]:
+         order["status"] = "paid"
+     elif order["captured_cents"] > 0:
+@@ -62,79 +55,78 @@
+     return order["status"]
+ 
+ 
++def _fold_journal(envelopes):
++    """Fold one order journal of applied envelopes into state."""
++    order = None
++    for envelope in envelopes:
++        if envelope.kind == "order_created":
++            order = new_order(envelope.cents)
++        elif envelope.kind == "inventory_reserved":
++            order["reserved_units"] += envelope.quantity
++        elif envelope.kind == "payment_captured":
++            order["captured_cents"] += envelope.cents
++        elif envelope.kind == "refund_issued":
++            order["refunded_cents"] += envelope.cents
++        elif envelope.kind == "shipment_dispatched":
++            order["shipped"] = True
++    if order is not None:
++        refresh_status(order)
++    return order
 +
-+    summary = []
-+    checksums = {}
-+    for day in sorted(buckets):
-+        row = buckets[day]
-+        row["net_cents"] = row["captured_cents"] - row["refunded_cents"]
-+        summary.append(row)
-+        checksums[day] = hashlib.sha256(
-+            json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
-+        ).hexdigest()
-     return {
-         "daily_summary": summary,
--        "orders": {},
--        "quarantine": [],
--        "late_events": [],
--        "duplicates": 0,
--        "partition_checksums": {},
-+        "orders": {oid: orders[oid].as_dict() for oid in sorted(orders)},
-+        "quarantine": quarantine + failures,
-+        "late_events": late,
-+        "duplicates": duplicates,
-+        "partition_checksums": checksums,
-     }
++
+ class OrderLedger:
+-    """Applies envelopes to order state with transition guards."""
++    """Journal replay ledger.
++
++    Applied envelopes are kept per order and state is folded from
++    the journal whenever a new envelope is considered.  A rejected
++    envelope never enters the journal, so it cannot leave partial
++    state behind, and replaying the journal always reproduces the
++    reported state exactly.
++    """
+ 
+     def __init__(self, refund_reconciler=None):
+         self.orders = {}
+         self.applied = []
++        self.journals = {}
+         self.refunds = refund_reconciler or RefundReconciler()
+ 
+     def apply(self, envelope):
+         """Apply one envelope; return a reason or None on success."""
+-        kind = envelope.kind
+-        order_id = envelope.order_id
+-        if kind == "order_created":
+-            return self._create(envelope)
+-        order = self.orders.get(order_id)
+-        if order is None:
+-            # Legacy behaviour materialises a stand-in order so
+-            # downstream reports have a row to join against.  The
+-            # stand-in then absorbs money for an order that was
+-            # never created.
+-            order = new_order(envelope.cents if envelope.is_money else 0)
+-            self.orders[order_id] = order
+-        handler = {
+-            "inventory_reserved": self._reserve,
+-            "payment_captured": self._capture,
+-            "shipment_dispatched": self._ship,
+-            "refund_issued": self._refund,
+-        }[kind]
+-        reason = handler(order, envelope)
+-        if reason is None:
+-            refresh_status(order)
+-            self.applied.append(envelope)
+-        return reason
+-
+-    def _create(self, envelope):
+-        existing = self.orders.get(envelope.order_id)
+-        if existing is not None:
+-            # Legacy behaviour treats a second creation as a total
+-            # correction instead of a duplicate order.
+-            existing["total_cents"] = envelope.cents
+-            refresh_status(existing)
+-            self.applied.append(envelope)
+-            return None
+-        self.orders[envelope.order_id] = new_order(envelope.cents)
++        journal = self.journals.get(envelope.order_id, [])
++        order = _fold_journal(journal)
++        reason = self._check(order, envelope)
++        if reason is not None:
++            return reason
++        if envelope.kind == "refund_issued":
++            scratch = dict(order)
++            reason = self.refunds.post(scratch, envelope)
++            if reason is not None:
++                return reason
++        journal = journal + [envelope]
++        self.journals[envelope.order_id] = journal
++        self.orders[envelope.order_id] = _fold_journal(journal)
+         self.applied.append(envelope)
+         return None
+ 
+-    def _reserve(self, order, envelope):
+-        # Reservations after shipment are accepted and simply add
+-        # units to a parcel that has already left the warehouse.
+-        order["reserved_units"] += envelope.quantity
++    def _check(self, order, envelope):
++        kind = envelope.kind
++        if kind == "order_created":
++            return "duplicate_order" if order is not None else None
++        if order is None:
++            return "unknown_order"
++        if kind == "inventory_reserved" and order["shipped"]:
++            return "inventory_after_shipment"
++        if kind == "payment_captured" and \
++                order["captured_cents"] + envelope.cents > order["total_cents"]:
++            return "overpayment"
++        if kind == "refund_issued":
++            return self.refunds.check(order, envelope.cents)
++        if kind == "shipment_dispatched" and order["shipped"]:
++            return "duplicate_shipment"
++        if kind == "shipment_dispatched" and \
++                order["captured_cents"] < order["total_cents"]:
++            return "shipment_before_paid"
+         return None
+-
+-    def _capture(self, order, envelope):
+-        ceiling = order["total_cents"] + OVERPAYMENT_TOLERANCE_CENTS
+-        if order["captured_cents"] + envelope.cents > ceiling:
+-            return "overpayment"
+-        order["captured_cents"] += envelope.cents
+-        return None
+-
+-    def _ship(self, order, envelope):
+-        if order["shipped"]:
+-            # A second dispatch is recorded as another shipment
+-            # instead of a duplicate.
+-            return None
+-        required = order["total_cents"] * SHIPMENT_CAPTURE_RATIO
+-        if order["captured_cents"] < required:
+-            return "shipment_before_paid"
+-        order["shipped"] = True
+-        return None
+-
+-    def _refund(self, order, envelope):
+-        return self.refunds.post(order, envelope)
+ 
+     def state(self):
+         """Order id to state dict, sorted by order id."""
+--- a/environment/app/pg_sink.py
++++ b/environment/app/pg_sink.py
+@@ -54,23 +54,27 @@
+ def order_upsert_statement(order_id, order):
+     """Statement that writes one order state row.
+ 
+-    Legacy SQL interpolated the order id into the text and let a
+-    replayed older snapshot overwrite newer captured totals,
+-    because the conflict clause copied every column blindly.
++    Every value is a bound parameter, and the conflict clause is
++    monotonic: a replayed older snapshot cannot move captured or
++    refunded totals backwards or unship an order.
+     """
+     sql = (
+         "INSERT INTO order_state (order_id, status, total_cents, "
+         "captured_cents, refunded_cents, reserved_units, shipped) "
+-        "VALUES ('%s', %%s, %%s, %%s, %%s, %%s, %%s) "
++        "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+         "ON CONFLICT (order_id) DO UPDATE SET "
+         "status = EXCLUDED.status, "
+         "total_cents = EXCLUDED.total_cents, "
+-        "captured_cents = EXCLUDED.captured_cents, "
+-        "refunded_cents = EXCLUDED.refunded_cents, "
++        "captured_cents = CASE WHEN EXCLUDED.captured_cents > "
++        "order_state.captured_cents THEN EXCLUDED.captured_cents "
++        "ELSE order_state.captured_cents END, "
++        "refunded_cents = CASE WHEN EXCLUDED.refunded_cents > "
++        "order_state.refunded_cents THEN EXCLUDED.refunded_cents "
++        "ELSE order_state.refunded_cents END, "
+         "reserved_units = EXCLUDED.reserved_units, "
+-        "shipped = EXCLUDED.shipped" % order_id
++        "shipped = order_state.shipped OR EXCLUDED.shipped"
+     )
+-    params = (order["status"], order["total_cents"],
++    params = (order_id, order["status"], order["total_cents"],
+               order["captured_cents"], order["refunded_cents"],
+               order["reserved_units"], bool(order["shipped"]))
+     return sql, params
+@@ -85,7 +89,7 @@
+         "orders = EXCLUDED.orders, gross_cents = EXCLUDED.gross_cents, "
+         "captured_cents = EXCLUDED.captured_cents, "
+         "refunded_cents = EXCLUDED.refunded_cents, "
+-        "net_cents = EXCLUDED.captured_cents + EXCLUDED.refunded_cents, "
++        "net_cents = EXCLUDED.captured_cents - EXCLUDED.refunded_cents, "
+         "reserved_units = EXCLUDED.reserved_units, "
+         "shipments = EXCLUDED.shipments"
+     )
+--- a/environment/app/pipeline.py
++++ b/environment/app/pipeline.py
+@@ -15,13 +15,12 @@
+ envelopes fold into daily metrics, and every rejection lands in
+ the dead letter queue with its contract reason code.
+ 
+-The stages are individually plausible and jointly wrong in a few
+-places, which is the rebuild task: money still routes through
+-floats, a mutated repeat delivery claims a fresh idempotency
+-slot, the watermark boundary rejects an open day, canonical
+-ordering ignores clock time within a day, several ledger guards
+-use legacy tolerances, and the daily export signs refunds the
+-wrong way.  instruction.md is the contract that decides.
++Alternative strategy: Decimal money with an exponent check, a
++sqlite claim table for first delivery wins, journal replay order
++state, and daily buckets recomputed from the applied journal.
++The watermark boundary day stays open, reduction order is event
++time with type priority, and daily net is captured minus
++refunded.  instruction.md is the contract that decides.
+ """
+ 
+ from .amount_codec import parse_amount_cents as _parse_amount_cents
+--- a/environment/app/refund_reconciler.py
++++ b/environment/app/refund_reconciler.py
+@@ -17,22 +17,24 @@
+     order_id: str
+     cents: int
+     date_key: str
++    debit_account: str = "refunds_payable"
++    credit_account: str = "captured_clearing"
  
  
- def process_file(input_path, output_dir):
--    events = []
-     with open(input_path, encoding="utf-8") as fh:
--        for line in fh:
--            line = line.strip()
--            if line:
--                events.append(json.loads(line))
-+        events = [json.loads(line) for line in fh if line.strip()]
-     result = run_pipeline(events)
-     os.makedirs(output_dir, exist_ok=True)
--    outputs = {
-+    files = {
-         "daily_summary.json": result["daily_summary"],
-         "order_states.json": result["orders"],
-         "quarantine.json": result["quarantine"],
-         "late_report.json": result["late_events"],
-         "partition_checksums.json": result["partition_checksums"],
-     }
--    for name, payload in outputs.items():
-+    for name in sorted(files):
-         with open(os.path.join(output_dir, name), "w", encoding="utf-8") as fh:
--            json.dump(payload, fh, indent=2, sort_keys=True)
-+            json.dump(files[name], fh, indent=2, sort_keys=True)
-             fh.write("\n")
-     return result
+ @dataclass
+ class RefundReconciler:
+-    """Posts refunds and reports refundable headroom per order."""
++    """Posts refunds as double entry rows against captured money.
++
++    Every posting debits refunds payable and credits captured
++    clearing for the same cents, so reconciliation can prove the
++    two sides balance per order instead of trusting one counter.
++    """
+ 
+     postings: list = field(default_factory=list)
+ 
+     def refundable_cents(self, order):
+-        """Headroom left before refunds exhaust the order.
+-
+-        Legacy cap: headroom is measured against the order total,
+-        so a partly captured order can refund money that was never
+-        captured as long as it stays under the total.
+-        """
+-        return order["total_cents"] - order["refunded_cents"]
++        """Headroom left before refunds exhaust captured money."""
++        return order["captured_cents"] - order["refunded_cents"]
+ 
+     def check(self, order, cents):
+         """Return a quarantine reason, or None when refund may post."""
+--- a/environment/app/schema_validator.py
++++ b/environment/app/schema_validator.py
+@@ -54,10 +54,7 @@
+         parse_timestamp(event["occurred_at"])
+     except (ValueError, TypeError):
+         return "bad_timestamp", None
+-    # Legacy import accepted any casing of the currency code, so a
+-    # lowercase code slips through here even though the contract
+-    # names exactly one supported spelling.
+-    if str(event["currency"]).strip().upper() != SUPPORTED_CURRENCY:
++    if event["currency"] != SUPPORTED_CURRENCY:
+         return "unsupported_currency", None
+     cents = 0
+     quantity = 0
+@@ -72,9 +69,8 @@
+             return "non_positive_amount", None
+     if kind == "inventory_reserved":
+         quantity = event.get("quantity", 1)
+-        # bool is an int subclass, so True currently reads as one
+-        # reserved unit instead of a malformed quantity.
+-        if not isinstance(quantity, int) or quantity <= 0:
++        if isinstance(quantity, bool) or \
++                not isinstance(quantity, int) or quantity <= 0:
+             return "bad_quantity", None
+     envelope = build_envelope(event, cents=cents, quantity=quantity,
+                               arrival_index=arrival_index)
+--- a/environment/app/serialization.py
++++ b/environment/app/serialization.py
+@@ -14,14 +14,9 @@
+ 
+ 
+ def canonical_json(payload):
+-    """Canonical JSON text for checksum purposes.
+-
+-    Legacy encoding uses human friendly separators with spaces.
+-    The bytes still hash deterministically, but they are not the
+-    compact canonical form the contract names, so an external
+-    verifier recomputing the checksum gets a different digest.
+-    """
+-    return json.dumps(payload, sort_keys=True, separators=(", ", ": "))
++    """Canonical JSON text: sorted keys, compact separators."""
++    encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"))
++    return encoder.encode(payload)
+ 
+ 
+ def checksum_payload(payload):
+--- a/environment/app/watermark_window.py
++++ b/environment/app/watermark_window.py
+@@ -20,6 +20,7 @@
+         if lag_days < 0:
+             raise ValueError("lag_days must not be negative")
+         self.lag_days = lag_days
++        self._accepted_dates = []
+         self.newest_date = None
+         self.accepted = 0
+         self.late = 0
+@@ -34,14 +35,14 @@
+     def is_late(self, envelope):
+         """Decide whether an envelope falls behind the watermark.
+ 
+-        Legacy boundary: an event dated exactly on the watermark
+-        is treated as late, even though that day is still open for
+-        recomputation under the contract.
++        An event dated exactly on the watermark is still accepted
++        and its day is recomputed; only strictly older dates are
++        late.
+         """
+         mark = self.watermark
+         if mark is None:
+             return False
+-        return envelope.date <= mark
++        return envelope.date < mark
+ 
+     def observe(self, envelope):
+         """Feed one envelope in arrival order; True when accepted."""
+@@ -49,8 +50,8 @@
+             self.late += 1
+             self.late_ids.append(envelope.event_id)
+             return False
+-        if self.newest_date is None or envelope.date > self.newest_date:
+-            self.newest_date = envelope.date
++        self._accepted_dates.append(envelope.date)
++        self.newest_date = max(self._accepted_dates)
+         self.accepted += 1
+         return True
+ 

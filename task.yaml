@@ -3,22 +3,30 @@ category: B4
 domain: commerce transactions
 difficulty: hard
 description: >-
-  Rebuild a commerce event pipeline that deduplicates repeat deliveries,
-  quarantines invalid and impossible events with reason codes, applies a
-  two day late event watermark, keeps money in exact integer cents, and
-  emits a deterministic daily summary with partition checksums.
+  Rebuild a multi module commerce event pipeline that deduplicates
+  repeat deliveries, quarantines invalid and impossible events with
+  reason codes, applies a two day late event watermark, keeps money
+  in exact integer cents, persists through a parameterized Postgres
+  sink, and emits a deterministic daily summary with checksums.
 instruction: instruction.md
 environment:
   workspace: environment
   entrypoint: environment/app/pipeline.py
+  modules: environment/app
   fixtures: environment/fixtures/events.jsonl
+  database:
+    image: postgres:16-alpine
+    migrations: environment/db/migrations
+    init: environment/db/init
 solution:
   solve: solution/solve.sh
   reference_patch: solution/reference.patch
   alt_impl_patch: solution/alt_impl.patch
+  alt_env: ALT=1
 tests:
   behavior: tests/test_outputs.py
   anti_cheat: tests/test_anti_cheat.py
+  infrastructure: tests/test_infrastructure.py
 verification:
   entrypoint: audit/verify_all.sh
   manifest: audit/SHA256SUMS
