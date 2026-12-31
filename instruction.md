@@ -156,7 +156,7 @@ integer cent columns and checks that captures never exceed the
 total, refunds never exceed captures, and daily net equals captured
 minus refunded. `docker-compose.yml` runs a real
 `postgres:16.4-alpine` service whose init directory applies that
-file, a real `redis:7.2-alpine` cache service, and an `api` service
+file, a real `redis:7.2.4-alpine` cache service, and an `api` service
 running the HTTP server, all on one internal bridge network with
 healthchecks the other services wait on. The solver image carries
 only `requirements.lock`, the starting code, the schema init

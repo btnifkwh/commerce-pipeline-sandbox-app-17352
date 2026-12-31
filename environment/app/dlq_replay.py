@@ -3,9 +3,7 @@
 Two kinds of rows land here.  Validation failures arrive in
 delivery order during intake.  Transition failures arrive later,
 in reduction order, after the watermark and canonical sort.  The
-contract report lists every validation failure first, in arrival
-order, then every transition failure in reduction order, so the
-queue keeps the two lanes apart until reporting time.  The replay
+replay
 plan exists for operators who fix a producer and want to know
 which rows could be redriven and in what order.
 """

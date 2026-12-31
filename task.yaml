@@ -21,7 +21,7 @@ environment:
     image: postgres:16.4-alpine
     init: environment/db/init
   cache:
-    image: redis:7.2-alpine
+    image: redis:7.2.4-alpine
   api:
     command: python3 -m app serve
     health: /health

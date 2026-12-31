@@ -1,10 +1,13 @@
+diff --git a/environment/app/amount_codec.py b/environment/app/amount_codec.py
+index d25112c..cafd917 100644
 --- a/environment/app/amount_codec.py
 +++ b/environment/app/amount_codec.py
-@@ -11,27 +11,25 @@
+@@ -9,26 +9,27 @@ stage at once.  The contract in instruction.md defines the
+ accepted wire forms and the rejection rules for this conversion.
+ """
  
- import re
- 
--AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d+)?$")
++import re
++
 +AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d{1,2})?$")
  CENTS_PER_UNIT = 100
  
@@ -41,9 +44,11 @@
  
  
  def format_cents(cents):
+diff --git a/environment/app/backpressure_runner.py b/environment/app/backpressure_runner.py
+index ed031df..0badca4 100644
 --- a/environment/app/backpressure_runner.py
 +++ b/environment/app/backpressure_runner.py
-@@ -47,11 +47,7 @@
+@@ -45,11 +45,7 @@ class BackpressureRunner:
  
      def _prepare(self, batch):
          """Prepare one batch for the handler."""
@@ -56,9 +61,11 @@
  
      def run(self, items, handler):
          """Feed every batch to handler, preserving handler results."""
+diff --git a/environment/app/dlq_replay.py b/environment/app/dlq_replay.py
+index f228b7a..e02dab5 100644
 --- a/environment/app/dlq_replay.py
 +++ b/environment/app/dlq_replay.py
-@@ -57,9 +57,8 @@
+@@ -55,9 +55,8 @@ class DeadLetterQueue:
  
      def entries(self):
          """Contract report rows."""
@@ -70,9 +77,11 @@
  
      def replay_plan(self):
          """Rows an operator may redrive, in a safe order."""
+diff --git a/environment/app/event_envelope.py b/environment/app/event_envelope.py
+index 2eb7b06..9c31bd9 100644
 --- a/environment/app/event_envelope.py
 +++ b/environment/app/event_envelope.py
-@@ -83,7 +83,7 @@
+@@ -83,7 +83,7 @@ class Envelope:
  
      def canonical_key(self):
          """Ordering key for reduction."""
@@ -81,9 +90,11 @@
  
      def partition_key(self):
          return self.date_key
+diff --git a/environment/app/idempotency_store.py b/environment/app/idempotency_store.py
+index 4536f65..384a816 100644
 --- a/environment/app/idempotency_store.py
 +++ b/environment/app/idempotency_store.py
-@@ -23,7 +23,7 @@
+@@ -21,7 +21,7 @@ class IdempotencyStore:
          self.evicted = 0
  
      def _key(self, event_id, fingerprint):
@@ -92,7 +103,7 @@
  
      def claim_raw(self, event):
          """Claim a raw delivery; return True when it is a repeat."""
-@@ -72,7 +72,7 @@
+@@ -70,7 +70,7 @@ class IdempotencyStore:
  
      def export_rows(self):
          return [(event_id, fingerprint)
@@ -101,9 +112,11 @@
  
      def merge(self, other):
          """Fold another store into this one, counting collisions."""
+diff --git a/environment/app/metrics_exporter.py b/environment/app/metrics_exporter.py
+index 887368d..2accb52 100644
 --- a/environment/app/metrics_exporter.py
 +++ b/environment/app/metrics_exporter.py
-@@ -41,11 +41,10 @@
+@@ -41,11 +41,10 @@ class DailyMetrics:
              bucket["gross_cents"] += envelope.cents
          elif kind == "payment_captured":
              bucket["captured_cents"] += envelope.cents
@@ -116,7 +129,7 @@
          elif kind == "shipment_dispatched":
              bucket["shipments"] += 1
          self._refresh_net(bucket)
-@@ -53,7 +52,7 @@
+@@ -53,7 +52,7 @@ class DailyMetrics:
  
      def _refresh_net(self, bucket):
          bucket["net_cents"] = (bucket["captured_cents"]
@@ -125,9 +138,11 @@
  
      def summary(self):
          rows = []
+diff --git a/environment/app/order_ledger_agg.py b/environment/app/order_ledger_agg.py
+index 9819b70..18a40cb 100644
 --- a/environment/app/order_ledger_agg.py
 +++ b/environment/app/order_ledger_agg.py
-@@ -11,9 +11,6 @@
+@@ -11,9 +11,6 @@ status.
  
  from .refund_reconciler import RefundReconciler
  
@@ -137,7 +152,7 @@
  TRANSITION_REASONS = (
      "unknown_order",
      "duplicate_order",
-@@ -38,13 +35,13 @@
+@@ -38,13 +35,13 @@ def new_order(total_cents):
  
  def refresh_status(order):
      """Derive status from money and shipment fields."""
@@ -154,7 +169,7 @@
      elif order["captured_cents"] == order["total_cents"]:
          order["status"] = "paid"
      elif order["captured_cents"] > 0:
-@@ -70,8 +67,7 @@
+@@ -70,8 +67,7 @@ class OrderLedger:
              return self._create(envelope)
          order = self.orders.get(order_id)
          if order is None:
@@ -164,7 +179,7 @@
          handler = {
              "inventory_reserved": self._reserve,
              "payment_captured": self._capture,
-@@ -87,30 +83,27 @@
+@@ -87,30 +83,27 @@ class OrderLedger:
      def _create(self, envelope):
          existing = self.orders.get(envelope.order_id)
          if existing is not None:
@@ -201,9 +216,11 @@
              return "shipment_before_paid"
          order["shipped"] = True
          return None
+diff --git a/environment/app/pg_sink.py b/environment/app/pg_sink.py
+index 88dfed3..262089b 100644
 --- a/environment/app/pg_sink.py
 +++ b/environment/app/pg_sink.py
-@@ -61,16 +61,20 @@
+@@ -61,16 +61,20 @@ def order_upsert_statement(order_id, order):
      sql = (
          "INSERT INTO order_state (order_id, status, total_cents, "
          "captured_cents, refunded_cents, reserved_units, shipped) "
@@ -229,7 +246,7 @@
                order["captured_cents"], order["refunded_cents"],
                order["reserved_units"], bool(order["shipped"]))
      return sql, params
-@@ -85,7 +89,7 @@
+@@ -85,7 +89,7 @@ def daily_summary_statement(bucket):
          "orders = EXCLUDED.orders, gross_cents = EXCLUDED.gross_cents, "
          "captured_cents = EXCLUDED.captured_cents, "
          "refunded_cents = EXCLUDED.refunded_cents, "
@@ -238,9 +255,11 @@
          "reserved_units = EXCLUDED.reserved_units, "
          "shipments = EXCLUDED.shipments"
      )
+diff --git a/environment/app/refund_reconciler.py b/environment/app/refund_reconciler.py
+index 6906295..9a0a545 100644
 --- a/environment/app/refund_reconciler.py
 +++ b/environment/app/refund_reconciler.py
-@@ -27,7 +27,7 @@
+@@ -27,7 +27,7 @@ class RefundReconciler:
  
      def refundable_cents(self, order):
          """Headroom left before refunds exhaust the order."""
@@ -249,9 +268,23 @@
  
      def check(self, order, cents):
          """Return a quarantine reason, or None when refund may post."""
+diff --git a/environment/app/schema_validator.py b/environment/app/schema_validator.py
+index 285d1be..c8eef04 100644
 --- a/environment/app/schema_validator.py
 +++ b/environment/app/schema_validator.py
-@@ -54,7 +54,7 @@
+@@ -33,6 +33,11 @@ def _is_missing(value):
+                              and not value.strip())
+ 
+ 
++def required_fields_for(kind):
++    fields = list(REQUIRED_FIELDS)
++    if kind in MONEY_TYPES:
++        fields.append("amount")
++    return fields
+ 
+ 
+ def validate_event(event, arrival_index=0):
+@@ -49,7 +54,7 @@ def validate_event(event, arrival_index=0):
          parse_timestamp(event["occurred_at"])
      except (ValueError, TypeError):
          return "bad_timestamp", None
@@ -260,7 +293,7 @@
          return "unsupported_currency", None
      cents = 0
      quantity = 0
-@@ -69,7 +69,8 @@
+@@ -64,7 +69,8 @@ def validate_event(event, arrival_index=0):
              return "non_positive_amount", None
      if kind == "inventory_reserved":
          quantity = event.get("quantity", 1)
@@ -270,9 +303,11 @@
              return "bad_quantity", None
      envelope = build_envelope(event, cents=cents, quantity=quantity,
                                arrival_index=arrival_index)
+diff --git a/environment/app/serialization.py b/environment/app/serialization.py
+index cb1c555..b40ab18 100644
 --- a/environment/app/serialization.py
 +++ b/environment/app/serialization.py
-@@ -15,7 +15,7 @@
+@@ -15,7 +15,7 @@ import os
  
  def canonical_json(payload):
      """Canonical JSON text for checksum purposes."""
@@ -281,9 +316,11 @@
  
  
  def checksum_payload(payload):
+diff --git a/environment/app/watermark_window.py b/environment/app/watermark_window.py
+index 1d53134..bd828d0 100644
 --- a/environment/app/watermark_window.py
 +++ b/environment/app/watermark_window.py
-@@ -36,7 +36,7 @@
+@@ -36,7 +36,7 @@ class WatermarkTracker:
          mark = self.watermark
          if mark is None:
              return False

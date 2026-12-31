@@ -213,7 +213,7 @@ class ContainerTest(unittest.TestCase):
 
     def test_compose_live_services_on_internal_network(self):
         text = read("docker-compose.yml")
-        for expected in ("postgres:16.4-alpine", "redis:7.2-alpine",
+        for expected in ("postgres:16.4-alpine", "redis:7.2.4-alpine",
                          "pg_isready", "redis-cli", "ping",
                          "/docker-entrypoint-initdb.d",
                          "service_healthy", "driver: bridge",
@@ -366,7 +366,7 @@ class DocsTest(unittest.TestCase):
     def test_docs_describe_live_stack_consistently(self):
         instruction = read("instruction.md")
         for expected in ("pg8000", "redis", "ThreadingHTTPServer",
-                         "postgres:16.4-alpine", "redis:7.2-alpine",
+                         "postgres:16.4-alpine", "redis:7.2.4-alpine",
                          "requirements.lock", "/health", "/pipeline"):
             self.assertIn(expected, instruction)
         for banned in ("standard library only",

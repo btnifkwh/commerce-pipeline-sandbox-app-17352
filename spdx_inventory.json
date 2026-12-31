@@ -117,7 +117,7 @@
       "licenseConcluded": "BSD-3-Clause",
       "licenseDeclared": "BSD-3-Clause",
       "copyrightText": "NOASSERTION",
-      "comment": "Server image redis:7.2-alpine, BSD licensed 7.2 line."
+      "comment": "Server image redis:7.2.4-alpine, BSD licensed 7.2 line."
     }
   ],
   "relationships": [

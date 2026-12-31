@@ -1,6 +1,8 @@
+diff --git a/environment/app/amount_codec.py b/environment/app/amount_codec.py
+index d25112c..e317a5e 100644
 --- a/environment/app/amount_codec.py
 +++ b/environment/app/amount_codec.py
-@@ -1,37 +1,35 @@
+@@ -1,34 +1,35 @@
 -"""Money amount parsing and formatting for the commerce pipeline.
 +"""Money handling built on Decimal arithmetic.
  
@@ -19,10 +21,9 @@
 +same integer cent representation.
  """
  
- import re
++import re
 +from decimal import Decimal, InvalidOperation
- 
--AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d+)?$")
++
 +AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d{1,2})?$")
  CENTS_PER_UNIT = 100
 +CENT = Decimal("0.01")
@@ -61,7 +62,7 @@
  
  
  def format_cents(cents):
-@@ -45,29 +43,23 @@
+@@ -42,29 +43,23 @@ def format_cents(cents):
  
  def sum_cents(values):
      """Sum an iterable of cent values, rejecting non integers."""
@@ -96,7 +97,7 @@
  
  
  def allocate_pro_rata(total_cents, weights):
-@@ -86,31 +78,22 @@
+@@ -83,17 +78,14 @@ def allocate_pro_rata(total_cents, weights):
          raise ValueError("at least one weight must be positive")
      shares = []
      remainders = []
@@ -119,33 +120,11 @@
          shares[index] += 1
      return shares
  
- 
- def is_exact_amount_text(value):
-     """Return True when a string already has at most two decimals."""
--    if not isinstance(value, str):
--        return False
--    text = value.strip()
--    if not AMOUNT_PATTERN.match(text):
--        return False
--    if "." not in text:
--        return True
--    return len(text.split(".", 1)[1]) <= 2
-+    return isinstance(value, str) and bool(
-+        AMOUNT_PATTERN.match(value.strip()))
- 
- 
- def describe_amount(value):
-@@ -120,5 +103,6 @@
-     except ValueError as exc:
-         return {"ok": False, "cents": None, "error": str(exc),
-                 "exact_text": is_exact_amount_text(value)}
--    return {"ok": True, "cents": cents, "formatted": format_cents(cents),
-+    return {"ok": True, "cents": cents,
-+            "formatted": format_cents(cents),
-             "exact_text": is_exact_amount_text(value)}
+diff --git a/environment/app/backpressure_runner.py b/environment/app/backpressure_runner.py
+index ed031df..85d1451 100644
 --- a/environment/app/backpressure_runner.py
 +++ b/environment/app/backpressure_runner.py
-@@ -1,15 +1,12 @@
+@@ -1,13 +1,12 @@
 -"""Backpressure aware batch runner for file intake.
 +"""Bounded batch intake preserving arrival order exactly.
  
@@ -154,9 +133,7 @@
 -the runner hands one batch to the handler and waits for it to
 -finish before reading the next, and it records batch depth so an
 -operator can see whether the handler or the reader is the slow
--side.  Arrival order inside the stream is load bearing, because
--deduplication first delivery wins and the watermark both read the
--stream in arrival order.
+-side.
 +Batches are sliced from the stream with itertools.islice and
 +handed to the handler one at a time.  Batch preparation is an
 +identity copy: deduplication and the watermark read arrival
@@ -167,7 +144,7 @@
  from dataclasses import dataclass, field
  
  
-@@ -35,23 +32,13 @@
+@@ -33,23 +32,13 @@ class BackpressureRunner:
          self.stats = RunnerStats()
  
      def batches(self, items):
@@ -198,20 +175,21 @@
  
      def run(self, items, handler):
          """Feed every batch to handler, preserving handler results."""
+diff --git a/environment/app/dlq_replay.py b/environment/app/dlq_replay.py
+index f228b7a..a5c51da 100644
 --- a/environment/app/dlq_replay.py
 +++ b/environment/app/dlq_replay.py
-@@ -1,15 +1,11 @@
+@@ -1,13 +1,11 @@
 -"""Dead letter queue for quarantined deliveries.
-+"""Dead letter queue keeping validation and transition lanes.
- 
+-
 -Two kinds of rows land here.  Validation failures arrive in
 -delivery order during intake.  Transition failures arrive later,
 -in reduction order, after the watermark and canonical sort.  The
--contract report lists every validation failure first, in arrival
--order, then every transition failure in reduction order, so the
--queue keeps the two lanes apart until reporting time.  The replay
+-replay
 -plan exists for operators who fix a producer and want to know
 -which rows could be redriven and in what order.
++"""Dead letter queue keeping validation and transition lanes.
++
 +Validation failures keep arrival order and transition failures
 +keep reduction order.  The contract report chains the two lanes
 +in that sequence without reordering either of them.
@@ -221,7 +199,7 @@
  from dataclasses import dataclass, field
  
  LANE_VALIDATION = "validation"
-@@ -35,56 +31,47 @@
+@@ -33,56 +31,47 @@ class DeadLetter:
  
  @dataclass
  class DeadLetterQueue:
@@ -301,9 +279,11 @@
 +                "transition": len(self.transition),
 +                "total": len(self.validation) + len(self.transition),
 +                "reasons": self.reason_histogram()}
+diff --git a/environment/app/event_envelope.py b/environment/app/event_envelope.py
+index 2eb7b06..9c31bd9 100644
 --- a/environment/app/event_envelope.py
 +++ b/environment/app/event_envelope.py
-@@ -83,7 +83,7 @@
+@@ -83,7 +83,7 @@ class Envelope:
  
      def canonical_key(self):
          """Ordering key for reduction."""
@@ -312,17 +292,17 @@
  
      def partition_key(self):
          return self.date_key
+diff --git a/environment/app/idempotency_store.py b/environment/app/idempotency_store.py
+index 4536f65..239c677 100644
 --- a/environment/app/idempotency_store.py
 +++ b/environment/app/idempotency_store.py
-@@ -1,29 +1,31 @@
+@@ -1,27 +1,31 @@
 -"""Idempotency store for repeat deliveries.
 +"""Repeat delivery claims backed by an in memory sqlite table.
  
 -Producers retry, so the same event id can arrive several times.
 -The store remembers what it has claimed and tells the pipeline
--whether a delivery is a repeat.  The first delivery wins; repeats
--are counted and dropped before validation of their payload, the
--watermark, and the ledger ever see them.
+-whether a delivery is a repeat.
 +The first delivery of an event id inserts a claim row keyed by
 +that id alone.  A repeat delivery, whatever its payload says,
 +collides with the primary key and is counted as a duplicate.
@@ -358,7 +338,7 @@
  
      def claim_raw(self, event):
          """Claim a raw delivery; return True when it is a repeat."""
-@@ -32,37 +34,45 @@
+@@ -30,37 +34,45 @@ class IdempotencyStore:
          event_id = event.get("event_id")
          if not isinstance(event_id, str) or not event_id.strip():
              return False
@@ -422,7 +402,7 @@
          self.claimed = 0
          self.duplicates = 0
          self.evicted = 0
-@@ -71,8 +81,10 @@
+@@ -69,8 +81,10 @@ class IdempotencyStore:
          return self.snapshot()
  
      def export_rows(self):
@@ -435,7 +415,7 @@
  
      def merge(self, other):
          """Fold another store into this one, counting collisions."""
-@@ -86,8 +98,5 @@
+@@ -84,8 +98,5 @@ class IdempotencyStore:
  def dedupe_events(events, store=None):
      """Split raw deliveries into (first deliveries, repeat count)."""
      store = store or IdempotencyStore()
@@ -445,6 +425,8 @@
 -            kept.append(event)
 +    kept = [event for event in events if not store.claim_raw(event)]
      return kept, store.duplicates
+diff --git a/environment/app/metrics_exporter.py b/environment/app/metrics_exporter.py
+index 887368d..a65d689 100644
 --- a/environment/app/metrics_exporter.py
 +++ b/environment/app/metrics_exporter.py
 @@ -1,10 +1,10 @@
@@ -464,7 +446,7 @@
  """
  
  from .serialization import checksum_payload
-@@ -13,6 +13,14 @@
+@@ -13,6 +13,14 @@ BUCKET_FIELDS = ("date", "orders", "gross_cents", "captured_cents",
                   "refunded_cents", "net_cents", "reserved_units",
                   "shipments")
  
@@ -479,7 +461,7 @@
  
  def empty_bucket(date_key):
      return {"date": date_key, "orders": 0, "gross_cents": 0,
-@@ -20,46 +28,44 @@
+@@ -20,46 +28,44 @@ def empty_bucket(date_key):
              "reserved_units": 0, "shipments": 0}
  
  
@@ -499,15 +481,15 @@
 -        self.buckets = {}
 -        self.applied = 0
 +        self._applied_log = []
++
++    @property
++    def applied(self):
++        return len(self._applied_log)
  
 -    def _bucket(self, date_key):
 -        if date_key not in self.buckets:
 -            self.buckets[date_key] = empty_bucket(date_key)
 -        return self.buckets[date_key]
-+    @property
-+    def applied(self):
-+        return len(self._applied_log)
-+
 +    @property
 +    def buckets(self):
 +        return {row["date"]: row for row in self.summary()}
@@ -555,7 +537,7 @@
              rows.append(bucket)
          return rows
  
-@@ -79,10 +85,9 @@
+@@ -79,10 +85,9 @@ class DailyMetrics:
      def prometheus_text(self):
          """Plain text exposition of the daily totals."""
          totals = self.totals()
@@ -569,12 +551,13 @@
  
  
  def summarize_applied(envelopes):
+diff --git a/environment/app/order_ledger_agg.py b/environment/app/order_ledger_agg.py
+index 9819b70..c7895f3 100644
 --- a/environment/app/order_ledger_agg.py
 +++ b/environment/app/order_ledger_agg.py
 @@ -1,19 +1,15 @@
 -"""Order ledger: state transitions for accepted envelopes.
-+"""Order ledger as a journal that folds into state on demand.
- 
+-
 -The ledger owns order state.  It receives envelopes in canonical
 -reduction order and either applies them, mutating exactly one
 -order, or rejects them with a transition reason and changes
@@ -582,6 +565,8 @@
 -status derivation is a pure function of the money and shipment
 -fields so replaying the same journal always lands on the same
 -status.
++"""Order ledger as a journal that folds into state on demand.
++
 +Applied envelopes are appended to a journal.  Guards are
 +checked against the folded state before an envelope joins the
 +journal, so a rejected transition changes nothing, and state()
@@ -598,7 +583,7 @@
  TRANSITION_REASONS = (
      "unknown_order",
      "duplicate_order",
-@@ -26,108 +22,116 @@
+@@ -26,108 +22,116 @@ TRANSITION_REASONS = (
  
  
  def new_order(total_cents):
@@ -711,6 +696,10 @@
 -            return None
 -        self.orders[envelope.order_id] = new_order(envelope.cents)
 -        self.applied.append(envelope)
+-        return None
+-
+-    def _reserve(self, order, envelope):
+-        order["reserved_units"] += envelope.quantity
 +        orders = self._orders
 +        reason = self._guard(envelope, orders)
 +        if reason is not None:
@@ -724,10 +713,6 @@
 +        _fold_one(self._orders, envelope)
          return None
  
--    def _reserve(self, order, envelope):
--        order["reserved_units"] += envelope.quantity
--        return None
--
 -    def _capture(self, order, envelope):
 -        ceiling = order["total_cents"] + CAPTURE_CEILING_PAD_CENTS
 -        if order["captured_cents"] + envelope.cents > ceiling:
@@ -786,7 +771,7 @@
              totals["total_cents"] += order["total_cents"]
              totals["captured_cents"] += order["captured_cents"]
              totals["refunded_cents"] += order["refunded_cents"]
-@@ -137,6 +141,7 @@
+@@ -137,6 +141,7 @@ class OrderLedger:
  
      def status_histogram(self):
          histogram = {}
@@ -796,12 +781,13 @@
 +            histogram[order["status"]] = \
 +                histogram.get(order["status"], 0) + 1
          return histogram
+diff --git a/environment/app/pg_sink.py b/environment/app/pg_sink.py
+index 88dfed3..82c9dcb 100644
 --- a/environment/app/pg_sink.py
 +++ b/environment/app/pg_sink.py
 @@ -1,18 +1,11 @@
 -"""Postgres sink adapter backed by the pg8000 driver.
-+"""Postgres sink built from column lists and bound parameters.
- 
+-
 -The pipeline itself is a pure reducer.  Persistence is an adapter
 -concern: this module turns a pipeline result into parameterized
 -statements for the schema in environment/db/init, and when
@@ -815,6 +801,8 @@
 -summaries and their partition checksums, then quarantine rows
 -and late rows.  Identifiers in the SQL text are fixed literals
 -from this module, never caller input.
++"""Postgres sink built from column lists and bound parameters.
++
 +Statement text is assembled from fixed column name lists in
 +this module; every value travels as a bound parameter.  When
 +PGHOST is present the plan executes against a live server
@@ -824,7 +812,7 @@
  """
  
  import os
-@@ -27,6 +20,13 @@
+@@ -27,6 +20,13 @@ TABLES = ("order_state", "event_ledger", "daily_summary",
            "quarantine_row", "late_event", "partition_checksum")
  SCHEMA_FILES = ("01_schema.sql",)
  
@@ -838,7 +826,7 @@
  
  class SinkConfig:
      """Connection settings read from a mapping, never logged whole."""
-@@ -42,13 +42,11 @@
+@@ -42,13 +42,11 @@ class SinkConfig:
      @classmethod
      def from_env(cls, env=None):
          env = os.environ if env is None else env
@@ -857,7 +845,7 @@
  
      def describe(self):
          return {"host": self.host, "port": self.port,
-@@ -56,43 +54,47 @@
+@@ -56,43 +54,47 @@ class SinkConfig:
                  "credential": "supplied by deployment, not stored here"}
  
  
@@ -935,7 +923,7 @@
      return sql, params
  
  
-@@ -110,27 +112,25 @@
+@@ -110,27 +112,25 @@ def quarantine_statement(row):
  
  
  def late_event_statement(event_id):
@@ -977,7 +965,7 @@
      return plan
  
  
-@@ -168,6 +168,9 @@
+@@ -168,6 +168,9 @@ CREATE TABLE IF NOT EXISTS partition_checksum (
  );
  """
  
@@ -987,7 +975,7 @@
  
  def _to_sqlite(sql):
      return sql.replace("%s", "?").replace("EXCLUDED.", "excluded.")
-@@ -184,14 +187,9 @@
+@@ -184,14 +187,9 @@ def replay_into_sqlite(result, path=":memory:"):
                  for value in params)
              connection.execute(_to_sqlite(sql), converted)
          connection.commit()
@@ -1005,7 +993,7 @@
      finally:
          connection.close()
  
-@@ -215,30 +213,27 @@
+@@ -215,30 +213,27 @@ def connect(config=None, env=None):
      return pg8000.dbapi.connect(**kwargs)
  
  
@@ -1027,26 +1015,26 @@
          connection.close()
  
  
--def persist_result(result, env=None):
--    """Write one pipeline result to Postgres in one transaction.
 +def ping(env=None):
 +    """Run SELECT 1 against the configured server."""
 +    rows = _query(env, "SELECT 1")
 +    return bool(rows) and rows[0][0] == 1
 +
- 
++
+ def persist_result(result, env=None):
+-    """Write one pipeline result to Postgres in one transaction.
+-
 -    Every statement in the plan executes with its bound
 -    parameters, then row counts are read back from the same
 -    connection before commit.  The cursor and the connection
 -    are closed in finally blocks on every path, and a failure
 -    rolls the transaction back before propagating.
 -    """
-+def persist_result(result, env=None):
 +    """Write one pipeline result to Postgres in one transaction."""
      connection = connect(env=env)
      try:
          cursor = connection.cursor()
-@@ -247,9 +242,7 @@
+@@ -247,9 +242,7 @@ def persist_result(result, env=None):
              for sql, params in plan:
                  cursor.execute(sql, params)
              counts = {}
@@ -1057,7 +1045,7 @@
                  cursor.execute("SELECT COUNT(*) FROM " + table)
                  counts[table] = cursor.fetchone()[0]
              connection.commit()
-@@ -265,48 +258,31 @@
+@@ -265,48 +258,31 @@ def persist_result(result, env=None):
  
  def fetch_order(order_id, env=None):
      """Read one order state row from Postgres, or None."""
@@ -1130,12 +1118,13 @@
 +        record["date"] = str(record["date"])
 +        records.append(record)
 +    return records
+diff --git a/environment/app/pipeline.py b/environment/app/pipeline.py
+index f9ea1c5..25f6c43 100644
 --- a/environment/app/pipeline.py
 +++ b/environment/app/pipeline.py
 @@ -1,31 +1,15 @@
 -"""Commerce transaction pipeline: intake, reduction, reporting.
-+"""Commerce pipeline composition with injected live adapters.
- 
+-
 -The core contract is three functions.  parse_amount_cents turns
 -a wire amount into integer cents, run_pipeline reduces a list of
 -raw deliveries into the contract result dict, and process_file
@@ -1160,6 +1149,8 @@
 -delivery claims, the watermark, canonical ordering, transition
 -guards and daily aggregation all have to agree at once, and
 -instruction.md is the contract that decides each of them.
++"""Commerce pipeline composition with injected live adapters.
++
 +Intake is a generator chain: claim each delivery, validate the
 +survivors, and let the watermark decide lateness in arrival
 +order.  Reduction folds canonical order envelopes through the
@@ -1173,7 +1164,7 @@
  import os
  
  from . import http_service, pg_sink
-@@ -55,62 +39,54 @@
+@@ -55,62 +39,54 @@ def parse_amount_cents(value):
      return _parse_amount_cents(value)
  
  
@@ -1267,7 +1258,7 @@
          "partition_checksums": metrics.checksums(),
      }
  
-@@ -119,8 +95,8 @@
+@@ -119,8 +95,8 @@ def process_file(input_path, output_dir, config=None):
      """Read a JSON Lines export, reduce it, write contract outputs."""
      config = (config or DEFAULT_CONFIG).validate()
      runner = BackpressureRunner(batch_size=config.batch_size)
@@ -1278,7 +1269,7 @@
      write_outputs(output_dir, result)
      return result
  
-@@ -130,11 +106,7 @@
+@@ -130,11 +106,7 @@ def _env_or_default(env):
  
  
  def persist_result(result, env=None):
@@ -1291,7 +1282,7 @@
      env = _env_or_default(env)
      if "PGHOST" not in env:
          return None
-@@ -142,14 +114,8 @@
+@@ -142,14 +114,8 @@ def persist_result(result, env=None):
  
  
  def cache_result(result, env=None):
@@ -1308,7 +1299,7 @@
      try:
          return cache.cache_result(result)
      finally:
-@@ -157,13 +123,7 @@
+@@ -157,13 +123,7 @@ def cache_result(result, env=None):
  
  
  def health_report(env=None):
@@ -1323,7 +1314,7 @@
      env = _env_or_default(env)
      report = {"status": "ok", "postgres": None, "redis": None}
      if "PGHOST" in env:
-@@ -211,25 +171,21 @@
+@@ -211,25 +171,21 @@ def result_digest(result):
  
  
  def make_http_server(host="0.0.0.0", port=8080, env=None):
@@ -1358,10 +1349,12 @@
 -    http_service.serve_forever(server)
 +    http_service.serve_forever(
 +        make_http_server(host=host, port=port, env=env))
+diff --git a/environment/app/refund_reconciler.py b/environment/app/refund_reconciler.py
+index 6906295..b70a3e4 100644
 --- a/environment/app/refund_reconciler.py
 +++ b/environment/app/refund_reconciler.py
 @@ -1,13 +1,12 @@
--"""Refund reconciliation against captured money.
+-"""Refund tracking and ledger reconciliation.
 +"""Refund postings capped by captured money.
  
 -Refunds are the one money movement that can run backwards, so
@@ -1380,7 +1373,7 @@
  from dataclasses import dataclass, field
  
  
-@@ -26,8 +25,8 @@
+@@ -26,8 +25,8 @@ class RefundReconciler:
      postings: list = field(default_factory=list)
  
      def refundable_cents(self, order):
@@ -1391,7 +1384,7 @@
  
      def check(self, order, cents):
          """Return a quarantine reason, or None when refund may post."""
-@@ -50,11 +49,9 @@
+@@ -50,11 +49,9 @@ class RefundReconciler:
          return None
  
      def total_refunded(self, order_id=None):
@@ -1406,7 +1399,7 @@
  
      def reconcile(self, orders):
          """Compare posted refunds with order state, order by order."""
-@@ -66,13 +63,13 @@
+@@ -66,13 +63,13 @@ class RefundReconciler:
                  "posted_cents": posted,
                  "recorded_cents": recorded,
                  "balanced": posted == recorded,
@@ -1425,12 +1418,13 @@
 -        return totals
 +            totals[posting.date_key] += posting.cents
 +        return dict(totals)
+diff --git a/environment/app/schema_validator.py b/environment/app/schema_validator.py
+index 285d1be..0e9f2a7 100644
 --- a/environment/app/schema_validator.py
 +++ b/environment/app/schema_validator.py
 @@ -1,12 +1,9 @@
 -"""Schema validation for raw commerce deliveries.
-+"""Table driven validation of raw commerce deliveries.
- 
+-
 -Validation is the first gate in the pipeline.  A delivery that
 -fails here never reaches deduplication accounting for its payload,
 -the watermark, or the ledger; it lands in the dead letter queue
@@ -1438,6 +1432,8 @@
 -order so a row with several problems always reports the same first
 -reason: missing field, unknown type, bad timestamp, unsupported
 -currency, then the money and quantity checks.
++"""Table driven validation of raw commerce deliveries.
++
 +Checks run in contract order and the first failure decides the
 +quarantine reason: missing field, unknown type, bad timestamp,
 +unsupported currency, then money and quantity.  A delivery that
@@ -1445,8 +1441,8 @@
  """
  
  from .amount_codec import parse_amount_cents
-@@ -40,13 +37,32 @@
-     return fields
+@@ -35,13 +32,32 @@ def _is_missing(value):
+ 
  
  
 +def _money_cents(event):
@@ -1481,7 +1477,7 @@
      kind = event["type"]
      if kind not in KNOWN_TYPES:
          return "unknown_type", None
-@@ -54,23 +70,18 @@
+@@ -49,23 +65,18 @@ def validate_event(event, arrival_index=0):
          parse_timestamp(event["occurred_at"])
      except (ValueError, TypeError):
          return "bad_timestamp", None
@@ -1512,7 +1508,7 @@
      envelope = build_envelope(event, cents=cents, quantity=quantity,
                                arrival_index=arrival_index)
      return None, envelope
-@@ -83,7 +94,8 @@
+@@ -78,7 +89,8 @@ def validate_many(events):
      for index, event in enumerate(events):
          reason, envelope = validate_event(event, arrival_index=index)
          if reason is not None:
@@ -1522,18 +1518,21 @@
              quarantine.append({"event_id": event_id, "reason": reason})
          else:
              envelopes.append(envelope)
+diff --git a/environment/app/serialization.py b/environment/app/serialization.py
+index cb1c555..1acb949 100644
 --- a/environment/app/serialization.py
 +++ b/environment/app/serialization.py
 @@ -1,21 +1,30 @@
 -"""Deterministic serialization for pipeline outputs.
-+"""Deterministic JSON rendering through one encoder instance.
- 
+-
 -Every output file is written with sorted keys and a trailing
 -newline, and every daily partition carries a checksum over the
 -canonical JSON encoding of its bucket.  Two runs over the same
 -input must produce byte identical files, so nothing here may read
 -a clock, iterate a set into output, or depend on dict insertion
 -order chosen by a caller.
++"""Deterministic JSON rendering through one encoder instance.
++
 +Canonical text uses sorted keys and compact separators, which
 +is the byte form partition checksums digest.  File rendering
 +adds indentation and a trailing newline, and each file lands
@@ -1564,7 +1563,7 @@
  
  
  def checksum_payload(payload):
-@@ -24,7 +33,7 @@
+@@ -24,7 +33,7 @@ def checksum_payload(payload):
  
  def render_json(payload):
      """File rendering: indented, sorted keys, trailing newline."""
@@ -1573,7 +1572,7 @@
  
  
  def write_json(path, payload):
-@@ -41,29 +50,14 @@
+@@ -41,29 +50,14 @@ def write_json(path, payload):
  def write_outputs(output_dir, result):
      """Write the five contract output files for a pipeline result."""
      os.makedirs(output_dir, exist_ok=True)
@@ -1606,18 +1605,21 @@
  
  
  def digest_files(paths):
+diff --git a/environment/app/watermark_window.py b/environment/app/watermark_window.py
+index 1d53134..02608c4 100644
 --- a/environment/app/watermark_window.py
 +++ b/environment/app/watermark_window.py
 @@ -1,11 +1,9 @@
 -"""Late event watermark over the arrival stream.
-+"""Late event watermark derived from accepted event dates.
- 
+-
 -The pipeline scans valid, deduplicated deliveries in arrival
 -order and tracks the newest event date seen so far.  The watermark
 -is that date minus the configured lag.  Events that arrive with a
 -date behind the watermark belong to a closed day: they are
 -reported as late and excluded from reduction, and they never move
 -the watermark themselves.
++"""Late event watermark derived from accepted event dates.
++
 +Accepted dates are remembered as a list and the newest date is
 +their maximum.  The watermark is that maximum minus the lag.
 +An event strictly before the watermark is late; an event on
@@ -1625,7 +1627,7 @@
  """
  
  from datetime import timedelta
-@@ -14,45 +12,49 @@
+@@ -14,45 +12,49 @@ DEFAULT_LAG_DAYS = 2
  
  
  class WatermarkTracker:
@@ -1642,7 +1644,7 @@
 +        self._accepted_dates = []
          self.late_ids = []
  
-     @property
++    @property
 +    def newest_date(self):
 +        return max(self._accepted_dates) if self._accepted_dates else None
 +
@@ -1654,7 +1656,7 @@
 +    def late(self):
 +        return len(self.late_ids)
 +
-+    @property
+     @property
      def watermark(self):
 -        if self.newest_date is None:
 +        newest = self.newest_date
@@ -1690,9 +1692,9 @@
 +        newest = self.newest_date
 +        return 0 if newest is None else (newest - envelope.date).days
  
-     def is_closed(self, day):
-         mark = self.watermark
-@@ -73,10 +75,7 @@
+ 
+     def snapshot(self):
+@@ -70,10 +72,7 @@ class WatermarkTracker:
  def partition_late(envelopes, lag_days=DEFAULT_LAG_DAYS):
      """Split arrival ordered envelopes into (accepted, late ids)."""
      tracker = WatermarkTracker(lag_days=lag_days)

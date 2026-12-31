@@ -1,4 +1,4 @@
-"""Refund reconciliation against captured money.
+"""Refund tracking and ledger reconciliation.
 
 Refunds are the one money movement that can run backwards, so
 they get their own reconciler instead of living inside the order

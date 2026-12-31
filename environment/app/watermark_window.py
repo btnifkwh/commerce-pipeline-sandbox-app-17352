@@ -54,9 +54,6 @@ class WatermarkTracker:
             return 0
         return (self.newest_date - envelope.date).days
 
-    def is_closed(self, day):
-        mark = self.watermark
-        return mark is not None and day < mark
 
     def snapshot(self):
         return {

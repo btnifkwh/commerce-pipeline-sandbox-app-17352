@@ -5,9 +5,7 @@ never has to sit in memory twice.  Backpressure here is simple:
 the runner hands one batch to the handler and waits for it to
 finish before reading the next, and it records batch depth so an
 operator can see whether the handler or the reader is the slow
-side.  Arrival order inside the stream is load bearing, because
-deduplication first delivery wins and the watermark both read the
-stream in arrival order.
+side.
 """
 
 from dataclasses import dataclass, field

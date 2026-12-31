@@ -27,7 +27,7 @@ with the copyright notice retained.
 | python-dateutil | 2.9.0.post0 | Apache License 2.0 and BSD 3-Clause License | Apache-2.0 AND BSD-3-Clause |
 | six | 1.16.0 | MIT License | MIT |
 | Database image postgres:16.4-alpine | 16.4 | PostgreSQL License | PostgreSQL |
-| Cache image redis:7.2-alpine | 7.2 | BSD 3-Clause License | BSD-3-Clause |
+| Cache image redis:7.2.4-alpine | 7.2.4 | BSD 3-Clause License | BSD-3-Clause |
 
 Direct Python dependencies are pg8000 and redis, pinned in
 `requirements.lock` together with their transitive dependencies

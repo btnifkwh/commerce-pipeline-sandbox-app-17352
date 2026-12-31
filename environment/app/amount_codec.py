@@ -9,9 +9,6 @@ stage at once.  The contract in instruction.md defines the
 accepted wire forms and the rejection rules for this conversion.
 """
 
-import re
-
-AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d+)?$")
 CENTS_PER_UNIT = 100
 
 
@@ -101,24 +98,3 @@ def allocate_pro_rata(total_cents, weights):
     return shares
 
 
-def is_exact_amount_text(value):
-    """Return True when a string already has at most two decimals."""
-    if not isinstance(value, str):
-        return False
-    text = value.strip()
-    if not AMOUNT_PATTERN.match(text):
-        return False
-    if "." not in text:
-        return True
-    return len(text.split(".", 1)[1]) <= 2
-
-
-def describe_amount(value):
-    """Small diagnostic record used by import reports."""
-    try:
-        cents = parse_amount_cents(value)
-    except ValueError as exc:
-        return {"ok": False, "cents": None, "error": str(exc),
-                "exact_text": is_exact_amount_text(value)}
-    return {"ok": True, "cents": cents, "formatted": format_cents(cents),
-            "exact_text": is_exact_amount_text(value)}

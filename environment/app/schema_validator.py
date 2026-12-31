@@ -33,11 +33,6 @@ def _is_missing(value):
                              and not value.strip())
 
 
-def required_fields_for(kind):
-    fields = list(REQUIRED_FIELDS)
-    if kind in MONEY_TYPES:
-        fields.append("amount")
-    return fields
 
 
 def validate_event(event, arrival_index=0):

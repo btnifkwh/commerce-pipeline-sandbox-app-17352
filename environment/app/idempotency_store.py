@@ -2,9 +2,7 @@
 
 Producers retry, so the same event id can arrive several times.
 The store remembers what it has claimed and tells the pipeline
-whether a delivery is a repeat.  The first delivery wins; repeats
-are counted and dropped before validation of their payload, the
-watermark, and the ledger ever see them.
+whether a delivery is a repeat.
 """
 
 from collections import OrderedDict
