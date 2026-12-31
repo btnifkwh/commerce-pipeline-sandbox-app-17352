@@ -35,10 +35,13 @@ SPOILER_WORDS = ("legacy", "deliberately", "stand-in", "mostly paid")
 FAKE_PHRASES = ("no database driver", "without a server",
                 "standard library only", "hand-rolled resp",
                 "manual resp")
-TRIAL_ARTIFACTS = ("model" + "_trial.py",
-                   "model" + "_trial_log.jsonl",
-                   "model" + "_trial_report.md",
-                   "trace" + ".jsonl")
+TRIAL_ARTIFACTS = ("model" + "_trial.py",)
+HOST_EVIDENCE = (
+    os.path.join("audit", "live_compose_proof.txt"),
+    os.path.join("audit", "model_trial_diff.patch"),
+    os.path.join("audit", "model_trial_log.jsonl"),
+    os.path.join("audit", "model_trial_report.md"),
+    os.path.join("milestones", "trace.jsonl"))
 
 
 def iter_files():
@@ -117,7 +120,7 @@ def scan():
         os.path.join("audit", "SHA256SUMS"),
         os.path.join("audit", "compliance_scan.txt"),
         os.path.join("environment", "fixtures", "events.jsonl"),
-    }
+    } | set(HOST_EVIDENCE)
     contract_docs = {"instruction.md", "README.md", "task.yaml",
                      "Dockerfile", "docker-compose.yml"}
     for rel, path in iter_files():
@@ -192,7 +195,11 @@ def scan():
         '"discover", "-s", "tests", "-v"]' in verify_section
         and "verify_all" not in verify_section
         and 'REQUIRE_LIVE_INFRA: "1"' in verify_section)
+    host_evidence = sum(
+        1 for rel in HOST_EVIDENCE
+        if os.path.isfile(os.path.join(ROOT, rel)))
     ok = (verify_state_sensitive and api_source_mount
+          and host_evidence == len(HOST_EVIDENCE)
           and not third_party and not secret_hits and not banned_hits
           and not duplicates and not orphans and not spoiler_hits
           and not fake_hits and not trial_hits
@@ -224,6 +231,8 @@ def scan():
             "yes" if verify_state_sensitive else "no"),
         "compose_api_source_mount: %s" % (
             "yes" if api_source_mount else "no"),
+        "host_evidence: %d/%d" % (
+            host_evidence, len(HOST_EVIDENCE)),
         "copyleft_dependencies: none added by this package",
         "compliance_scan: %s" % ("PASS" if ok else "FAIL"),
     ]

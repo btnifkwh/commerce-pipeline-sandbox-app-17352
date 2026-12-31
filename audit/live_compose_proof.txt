@@ -1,0 +1,70 @@
+# Live Docker Verification Proof (#17352 V3.0.0)
+
+- Static AST Reachability: {'pkg': 'app', 'entries': ['http_service', 'pipeline'], 'total_modules': 16, 'reachable_count': 16, 'orphans': []}
+- Exact Duplicate Code/SQL Files: 0
+- Compose Services: ['db', 'cache', 'api', 'solve', 'verify'] (valid=True, drivers_match=True)
+- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.09
+- Solve Container Isolation: True
+
+## NOP (Untouched Starter)
+- runner: live_docker_compose
+- verify_rc: 1
+- tail:
+ertEqual(reasons(run_pipeline(events)), [
+AssertionError: Lists differ: [('q1', 'bad_quantity'), ('q2', 'bad_quantity')] != [('q1', 'bad_quantity'), ('q2', 'bad_quantity'), ('q3', 'bad_quantity')]
+
+Second list contains 1 additional elements.
+First extra element 2:
+('q3', 'bad_quantity')
+
+- [('q1', 'bad_quantity'), ('q2', 'bad_quantity')]
++ [('q1', 'bad_quantity'), ('q2', 'bad_quantity'), ('q3', 'bad_quantity')]
+?                                ++++++++++++++++++++++++
+
+
+----------------------------------------------------------------------
+Ran 65 tests in 1.773s
+
+FAILED (failures=25, errors=2)
+
+## Oracle Reference Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- live_pg_proof:
+6
+7
+- live_redis_proof:
+3
+total_commands_processed:62
+keyspace_hits:8
+keyspace_misses:0
+- tail:
+k
+test_bad_timestamp (test_outputs.ValidationTest.test_bad_timestamp) ... ok
+test_missing_amount_is_missing_field (test_outputs.ValidationTest.test_missing_amount_is_missing_field) ... ok
+test_missing_field (test_outputs.ValidationTest.test_missing_field) ... ok
+test_non_dict_event (test_outputs.ValidationTest.test_non_dict_event) ... ok
+test_unknown_type (test_outputs.ValidationTest.test_unknown_type) ... ok
+test_unsupported_currency (test_outputs.ValidationTest.test_unsupported_currency) ... ok
+
+----------------------------------------------------------------------
+Ran 65 tests in 2.325s
+
+OK
+
+## Alternative Independent Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- tail:
+k
+test_bad_timestamp (test_outputs.ValidationTest.test_bad_timestamp) ... ok
+test_missing_amount_is_missing_field (test_outputs.ValidationTest.test_missing_amount_is_missing_field) ... ok
+test_missing_field (test_outputs.ValidationTest.test_missing_field) ... ok
+test_non_dict_event (test_outputs.ValidationTest.test_non_dict_event) ... ok
+test_unknown_type (test_outputs.ValidationTest.test_unknown_type) ... ok
+test_unsupported_currency (test_outputs.ValidationTest.test_unsupported_currency) ... ok
+
+----------------------------------------------------------------------
+Ran 65 tests in 2.872s
+
+OK
