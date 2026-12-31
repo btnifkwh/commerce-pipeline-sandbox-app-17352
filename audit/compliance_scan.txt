@@ -1,4 +1,4 @@
-files_scanned: 74
+files_scanned: 77
 python_imports: app, argparse, ast, collections, dataclasses, datetime, difflib, hashlib, http, json, os, pg8000, random, re, redis, shutil, sqlite3, stat, subprocess, sys, tempfile, threading, time, unittest, urllib
 third_party_imports: none
 secret_assignments_found: 0
@@ -15,6 +15,6 @@ patch_similarity: 0.1388
 spdx_inventory: MIT (package), BSD-3-Clause (pg8000 1.31.2), MIT (redis 5.2.1), MIT-0 (scramp), MIT (asn1crypto), Apache-2.0 AND BSD-3-Clause (python-dateutil), MIT (six), PSF-2.0 (Python 3.12.7), PostgreSQL (postgres:16.4-alpine), BSD-3-Clause (redis:7.2.4-alpine)
 compose_verify_state_sensitive: yes
 compose_api_source_mount: yes
-host_evidence: 2/5
+host_evidence: 5/5
 copyleft_dependencies: none added by this package
 compliance_scan: PASS

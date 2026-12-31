@@ -1,0 +1,356 @@
+diff --git a/environment/app/amount_codec.py b/environment/app/amount_codec.py
+index d25112c..48e5782 100644
+--- a/environment/app/amount_codec.py
++++ b/environment/app/amount_codec.py
+@@ -9,26 +9,36 @@ stage at once.  The contract in instruction.md defines the
+ accepted wire forms and the rejection rules for this conversion.
+ """
+ 
++from decimal import Decimal, InvalidOperation
++import re
++
+ CENTS_PER_UNIT = 100
++_AMOUNT_RE = re.compile(r"^[+-]?\d+(?:\.\d{1,2})?$")
+ 
+ 
+ def parse_amount_cents(value):
+     """Convert a wire amount to integer cents."""
+     if value is None:
+         raise ValueError("amount is required")
+-    if isinstance(value, str):
+-        text = value.strip()
+-        if not text:
+-            raise ValueError("amount is empty")
+-        try:
+-            number = float(text)
+-        except ValueError:
+-            raise ValueError("amount is not numeric: %r" % value)
+-    elif isinstance(value, (int, float, bool)):
+-        number = float(value)
+-    else:
++    if isinstance(value, bool) or isinstance(value, float):
++        raise ValueError("amount has unsupported type: %r" % type(value))
++    if isinstance(value, int):
++        return value * CENTS_PER_UNIT
++    if not isinstance(value, str):
+         raise ValueError("amount has unsupported type: %r" % type(value))
+-    return int(round(number * CENTS_PER_UNIT))
++    text = value.strip()
++    if not text:
++        raise ValueError("amount is empty")
++    if not _AMOUNT_RE.match(text):
++        raise ValueError("amount is not a valid decimal string: %r" % value)
++    try:
++        dec = Decimal(text)
++    except InvalidOperation:
++        raise ValueError("amount is not numeric: %r" % value)
++    cents_dec = dec * CENTS_PER_UNIT
++    if cents_dec != int(cents_dec):
++        raise ValueError("amount has more than two decimal places: %r" % value)
++    return int(cents_dec)
+ 
+ 
+ def format_cents(cents):
+@@ -96,5 +106,3 @@ def allocate_pro_rata(total_cents, weights):
+     for index in order[:leftover]:
+         shares[index] += 1
+     return shares
+-
+-
+diff --git a/environment/app/dlq_replay.py b/environment/app/dlq_replay.py
+index f228b7a..b4cb9e1 100644
+--- a/environment/app/dlq_replay.py
++++ b/environment/app/dlq_replay.py
+@@ -56,7 +56,6 @@ class DeadLetterQueue:
+     def entries(self):
+         """Contract report rows."""
+         merged = self.validation + self.transition
+-        merged.sort(key=lambda row: (str(row.event_id), row.reason))
+         return [row.as_row() for row in merged]
+ 
+     def replay_plan(self):
+diff --git a/environment/app/event_envelope.py b/environment/app/event_envelope.py
+index 2eb7b06..d0a40de 100644
+--- a/environment/app/event_envelope.py
++++ b/environment/app/event_envelope.py
+@@ -35,8 +35,10 @@ def parse_timestamp(value):
+     if not isinstance(value, str) or not value.strip():
+         raise ValueError("timestamp must be a non empty string")
+     text = value.strip()
+-    if text.endswith("Z"):
++    if text.endswith(("Z", "z")):
+         text = text[:-1] + "+00:00"
++    if "T" not in text and "t" not in text and " " not in text:
++        raise ValueError("timestamp must include time component")
+     moment = datetime.fromisoformat(text)
+     if moment.tzinfo is None:
+         moment = moment.replace(tzinfo=timezone.utc)
+@@ -83,7 +85,7 @@ class Envelope:
+ 
+     def canonical_key(self):
+         """Ordering key for reduction."""
+-        return (self.date, self.priority, self.event_id)
++        return (self.moment, self.priority, self.event_id)
+ 
+     def partition_key(self):
+         return self.date_key
+diff --git a/environment/app/idempotency_store.py b/environment/app/idempotency_store.py
+index 4536f65..89db62f 100644
+--- a/environment/app/idempotency_store.py
++++ b/environment/app/idempotency_store.py
+@@ -7,8 +7,6 @@ whether a delivery is a repeat.
+ 
+ from collections import OrderedDict
+ 
+-from .event_envelope import payload_fingerprint
+-
+ 
+ class IdempotencyStore:
+     """In memory claim log keyed by delivery identity."""
+@@ -20,8 +18,8 @@ class IdempotencyStore:
+         self.claimed = 0
+         self.evicted = 0
+ 
+-    def _key(self, event_id, fingerprint):
+-        return (event_id, fingerprint)
++    def _key(self, event_id, fingerprint=""):
++        return event_id
+ 
+     def claim_raw(self, event):
+         """Claim a raw delivery; return True when it is a repeat."""
+@@ -30,8 +28,7 @@ class IdempotencyStore:
+         event_id = event.get("event_id")
+         if not isinstance(event_id, str) or not event_id.strip():
+             return False
+-        fingerprint = payload_fingerprint(event)
+-        return self.claim(event_id, fingerprint)
++        return self.claim(event_id)
+ 
+     def claim(self, event_id, fingerprint=""):
+         key = self._key(event_id, fingerprint)
+@@ -70,7 +67,7 @@ class IdempotencyStore:
+ 
+     def export_rows(self):
+         return [(event_id, fingerprint)
+-                for (event_id, fingerprint) in self._claims]
++                for event_id, fingerprint in self._claims.items()]
+ 
+     def merge(self, other):
+         """Fold another store into this one, counting collisions."""
+diff --git a/environment/app/metrics_exporter.py b/environment/app/metrics_exporter.py
+index 887368d..2accb52 100644
+--- a/environment/app/metrics_exporter.py
++++ b/environment/app/metrics_exporter.py
+@@ -41,11 +41,10 @@ class DailyMetrics:
+             bucket["gross_cents"] += envelope.cents
+         elif kind == "payment_captured":
+             bucket["captured_cents"] += envelope.cents
+-            bucket["gross_cents"] += envelope.cents
+         elif kind == "refund_issued":
+             bucket["refunded_cents"] += envelope.cents
+         elif kind == "inventory_reserved":
+-            bucket["reserved_units"] += 1
++            bucket["reserved_units"] += envelope.quantity
+         elif kind == "shipment_dispatched":
+             bucket["shipments"] += 1
+         self._refresh_net(bucket)
+@@ -53,7 +52,7 @@ class DailyMetrics:
+ 
+     def _refresh_net(self, bucket):
+         bucket["net_cents"] = (bucket["captured_cents"]
+-                               + bucket["refunded_cents"])
++                               - bucket["refunded_cents"])
+ 
+     def summary(self):
+         rows = []
+diff --git a/environment/app/order_ledger_agg.py b/environment/app/order_ledger_agg.py
+index 9819b70..18a40cb 100644
+--- a/environment/app/order_ledger_agg.py
++++ b/environment/app/order_ledger_agg.py
+@@ -11,9 +11,6 @@ status.
+ 
+ from .refund_reconciler import RefundReconciler
+ 
+-CAPTURE_CEILING_PAD_CENTS = 100
+-SHIPMENT_CAPTURE_FRACTION = 0.9
+-
+ TRANSITION_REASONS = (
+     "unknown_order",
+     "duplicate_order",
+@@ -38,13 +35,13 @@ def new_order(total_cents):
+ 
+ def refresh_status(order):
+     """Derive status from money and shipment fields."""
+-    if order["refunded_cents"] > 0 and \
++    if order["shipped"]:
++        order["status"] = "shipped"
++    elif order["refunded_cents"] > 0 and \
+             order["refunded_cents"] == order["captured_cents"]:
+         order["status"] = "refunded"
+     elif order["refunded_cents"] > 0:
+         order["status"] = "partially_refunded"
+-    elif order["shipped"]:
+-        order["status"] = "shipped"
+     elif order["captured_cents"] == order["total_cents"]:
+         order["status"] = "paid"
+     elif order["captured_cents"] > 0:
+@@ -70,8 +67,7 @@ class OrderLedger:
+             return self._create(envelope)
+         order = self.orders.get(order_id)
+         if order is None:
+-            order = new_order(envelope.cents if envelope.is_money else 0)
+-            self.orders[order_id] = order
++            return "unknown_order"
+         handler = {
+             "inventory_reserved": self._reserve,
+             "payment_captured": self._capture,
+@@ -87,30 +83,27 @@ class OrderLedger:
+     def _create(self, envelope):
+         existing = self.orders.get(envelope.order_id)
+         if existing is not None:
+-            existing["total_cents"] = envelope.cents
+-            refresh_status(existing)
+-            self.applied.append(envelope)
+-            return None
++            return "duplicate_order"
+         self.orders[envelope.order_id] = new_order(envelope.cents)
+         self.applied.append(envelope)
+         return None
+ 
+     def _reserve(self, order, envelope):
++        if order["shipped"]:
++            return "inventory_after_shipment"
+         order["reserved_units"] += envelope.quantity
+         return None
+ 
+     def _capture(self, order, envelope):
+-        ceiling = order["total_cents"] + CAPTURE_CEILING_PAD_CENTS
+-        if order["captured_cents"] + envelope.cents > ceiling:
++        if order["captured_cents"] + envelope.cents > order["total_cents"]:
+             return "overpayment"
+         order["captured_cents"] += envelope.cents
+         return None
+ 
+     def _ship(self, order, envelope):
+         if order["shipped"]:
+-            return None
+-        required = order["total_cents"] * SHIPMENT_CAPTURE_FRACTION
+-        if order["captured_cents"] < required:
++            return "duplicate_shipment"
++        if order["captured_cents"] < order["total_cents"]:
+             return "shipment_before_paid"
+         order["shipped"] = True
+         return None
+diff --git a/environment/app/pipeline.py b/environment/app/pipeline.py
+index f9ea1c5..84f988f 100644
+--- a/environment/app/pipeline.py
++++ b/environment/app/pipeline.py
+@@ -55,6 +55,15 @@ def parse_amount_cents(value):
+     return _parse_amount_cents(value)
+ 
+ 
++def _reported_event_id(event):
++    if not isinstance(event, dict):
++        return None
++    event_id = event.get("event_id")
++    if isinstance(event_id, str) and not event_id.strip():
++        return None
++    return event_id
++
++
+ def _intake(events, config):
+     """Claim, validate and watermark raw deliveries in arrival order.
+ 
+@@ -70,8 +79,7 @@ def _intake(events, config):
+             continue
+         reason, envelope = validate_event(event, arrival_index=index)
+         if reason is not None:
+-            event_id = event.get("event_id") if isinstance(event, dict) else None
+-            dead_letters.add_validation(event_id, reason)
++            dead_letters.add_validation(_reported_event_id(event), reason)
+             continue
+         if tracker.observe(envelope):
+             accepted.append(envelope)
+@@ -136,7 +144,7 @@ def persist_result(result, env=None):
+     is configured in the environment.
+     """
+     env = _env_or_default(env)
+-    if "PGHOST" not in env:
++    if not env.get("PGHOST"):
+         return None
+     return pg_sink.persist_result(result, env=env)
+ 
+@@ -166,12 +174,12 @@ def health_report(env=None):
+     """
+     env = _env_or_default(env)
+     report = {"status": "ok", "postgres": None, "redis": None}
+-    if "PGHOST" in env:
++    if env.get("PGHOST"):
+         try:
+             report["postgres"] = pg_sink.ping(env=env)
+         except Exception:
+             report["postgres"] = False
+-    if "REDIS_HOST" in env:
++    if env.get("REDIS_HOST"):
+         cache = ResultCache.from_env(env)
+         try:
+             report["redis"] = cache.ping()
+@@ -187,7 +195,7 @@ def health_report(env=None):
+ def fetch_order(order_id, env=None):
+     """Read one order row from Postgres when configured."""
+     env = _env_or_default(env)
+-    if "PGHOST" not in env:
++    if not env.get("PGHOST"):
+         return None
+     return pg_sink.fetch_order(order_id, env=env)
+ 
+@@ -195,7 +203,7 @@ def fetch_order(order_id, env=None):
+ def fetch_daily_summary(env=None):
+     """Read daily summary rows from Postgres when configured."""
+     env = _env_or_default(env)
+-    if "PGHOST" not in env:
++    if not env.get("PGHOST"):
+         return None
+     return pg_sink.fetch_daily_summary(env=env)
+ 
+diff --git a/environment/app/refund_reconciler.py b/environment/app/refund_reconciler.py
+index 6906295..f301083 100644
+--- a/environment/app/refund_reconciler.py
++++ b/environment/app/refund_reconciler.py
+@@ -26,8 +26,8 @@ class RefundReconciler:
+     postings: list = field(default_factory=list)
+ 
+     def refundable_cents(self, order):
+-        """Headroom left before refunds exhaust the order."""
+-        return order["total_cents"] - order["refunded_cents"]
++        """Headroom left before refunds exhaust captured money."""
++        return order["captured_cents"] - order["refunded_cents"]
+ 
+     def check(self, order, cents):
+         """Return a quarantine reason, or None when refund may post."""
+diff --git a/environment/app/serialization.py b/environment/app/serialization.py
+index cb1c555..b40ab18 100644
+--- a/environment/app/serialization.py
++++ b/environment/app/serialization.py
+@@ -15,7 +15,7 @@ import os
+ 
+ def canonical_json(payload):
+     """Canonical JSON text for checksum purposes."""
+-    return json.dumps(payload, sort_keys=True, separators=(", ", ": "))
++    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+ 
+ 
+ def checksum_payload(payload):
+diff --git a/environment/app/watermark_window.py b/environment/app/watermark_window.py
+index 1d53134..bd828d0 100644
+--- a/environment/app/watermark_window.py
++++ b/environment/app/watermark_window.py
+@@ -36,7 +36,7 @@ class WatermarkTracker:
+         mark = self.watermark
+         if mark is None:
+             return False
+-        return envelope.date <= mark
++        return envelope.date < mark
+ 
+     def observe(self, envelope):
+         """Feed one envelope in arrival order; True when accepted."""

@@ -3,7 +3,7 @@
 - Static AST Reachability: {'pkg': 'app', 'entries': ['http_service', 'pipeline'], 'total_modules': 16, 'reachable_count': 16, 'orphans': []}
 - Exact Duplicate Code/SQL Files: 0
 - Compose Services: ['db', 'cache', 'api', 'solve', 'verify'] (valid=True, drivers_match=True)
-- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.09
+- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.11
 - Solve Container Isolation: True
 
 ## NOP (Untouched Starter)
@@ -23,7 +23,7 @@ First extra element 2:
 
 
 ----------------------------------------------------------------------
-Ran 65 tests in 1.773s
+Ran 64 tests in 1.795s
 
 FAILED (failures=25, errors=2)
 
@@ -35,7 +35,7 @@ FAILED (failures=25, errors=2)
 7
 - live_redis_proof:
 3
-total_commands_processed:62
+total_commands_processed:67
 keyspace_hits:8
 keyspace_misses:0
 - tail:
@@ -48,7 +48,7 @@ test_unknown_type (test_outputs.ValidationTest.test_unknown_type) ... ok
 test_unsupported_currency (test_outputs.ValidationTest.test_unsupported_currency) ... ok
 
 ----------------------------------------------------------------------
-Ran 65 tests in 2.325s
+Ran 64 tests in 2.098s
 
 OK
 
@@ -65,6 +65,6 @@ test_unknown_type (test_outputs.ValidationTest.test_unknown_type) ... ok
 test_unsupported_currency (test_outputs.ValidationTest.test_unsupported_currency) ... ok
 
 ----------------------------------------------------------------------
-Ran 65 tests in 2.872s
+Ran 64 tests in 2.697s
 
 OK
