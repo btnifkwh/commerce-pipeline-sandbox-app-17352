@@ -27,7 +27,7 @@ from difflib import SequenceMatcher
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BANNED_CHARS = ["\u2014", "\u2013", "\u2022", "\u2192", "\u21d2"]
-BOLD_LABEL_RE = re.compile(r"^\s*[-*]\s+\*\*[^*]+:\*\*", re.M)
+BOLD_LABEL_RE = re.compile(r"^\s*[-*]\s+\*\*[^*]+(?::\*\*|\*\*:)", re.M)
 SECRET_RE = re.compile(
     r"(api[_-]?key|password|secret|token)\s*[:=]\s*['\"][^'\"]+['\"]",
     re.I)

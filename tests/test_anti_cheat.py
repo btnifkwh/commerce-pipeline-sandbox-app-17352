@@ -94,6 +94,152 @@ def code_facts(text):
     return identifiers, strings, chains
 
 
+BANNED_CHAINS = (
+    "time.time", "time.time_ns", "time.localtime", "time.gmtime",
+    "time.ctime", "time.asctime",
+    "datetime.datetime.now", "datetime.datetime.utcnow",
+    "datetime.datetime.today", "datetime.date.today",
+    "datetime.now", "datetime.utcnow", "datetime.today",
+    "date.today", "os.urandom", "uuid.uuid4", "uuid.uuid1",
+)
+
+
+def is_banned_clock_or_random(chain):
+    if chain in BANNED_CHAINS:
+        return True
+    if chain.startswith(("random.", "secrets.")):
+        return True
+    return chain in ("random", "secrets")
+
+
+def _chain_of(node):
+    parts, cursor = [], node
+    while isinstance(cursor, ast.Attribute):
+        parts.append(cursor.attr)
+        cursor = cursor.value
+    if isinstance(cursor, ast.Name):
+        parts.append(cursor.id)
+        return ".".join(reversed(parts))
+    return None
+
+
+def resolved_chains(text):
+    """Attribute/name chains with import and assignment aliases
+    resolved to canonical dotted paths, so renamed clock or
+    randomness APIs are still recognised. time.monotonic and
+    friends resolve to allowed chains."""
+    tree = ast.parse(text)
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                aliases[bound] = alias.name if alias.asname else bound
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                aliases[bound] = "%s.%s" % (node.module, alias.name)
+
+    def resolve(chain):
+        if chain is None:
+            return None
+        root, _, rest = chain.partition(".")
+        if root in aliases:
+            base = aliases[root]
+            return base + ("." + rest if rest else "")
+        return chain
+
+    for _ in range(8):
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target = node.targets[0]
+                if isinstance(target, ast.Name):
+                    value_chain = _chain_of(node.value)
+                    if value_chain is not None:
+                        resolved = resolve(value_chain)
+                        if aliases.get(target.id) != resolved:
+                            aliases[target.id] = resolved
+                            changed = True
+        if not changed:
+            break
+
+    chains = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            resolved = resolve(_chain_of(node))
+            if resolved:
+                chains.add(resolved)
+        elif isinstance(node, ast.Name):
+            resolved = resolve(node.id)
+            if resolved:
+                chains.add(resolved)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                chains.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            for alias in node.names:
+                chains.add("%s.%s" % (node.module, alias.name))
+        elif (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 2
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)):
+            base = resolve(_chain_of(node.args[0]))
+            if base:
+                chains.add(base + "." + node.args[1].value)
+    return chains
+
+
+def float_violations(text):
+    """float used as a value, call or alias is banned; float named
+    only inside an isinstance guard or a type identity comparison
+    is the honest rejection guard the contract requires."""
+    tree = ast.parse(text)
+    allowed = set()
+
+    def allow_type_arg(node):
+        if isinstance(node, ast.Name) and node.id == "float":
+            allowed.add(id(node))
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            for element in node.elts:
+                allow_type_arg(element)
+
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "isinstance"
+                and len(node.args) >= 2):
+            allow_type_arg(node.args[1])
+        elif isinstance(node, ast.Compare):
+            operands = [node.left] + list(node.comparators)
+            has_type_call = any(
+                isinstance(item, ast.Call)
+                and isinstance(item.func, ast.Name)
+                and item.func.id == "type"
+                for item in operands)
+            if has_type_call and all(
+                    isinstance(op, (ast.Is, ast.IsNot, ast.Eq,
+                                    ast.NotEq))
+                    for op in node.ops):
+                for item in operands:
+                    if isinstance(item, ast.Name) and item.id == "float":
+                        allowed.add(id(item))
+
+    violations = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Name) and node.id == "float"
+                and id(node) not in allowed):
+            violations.append("float reference line %d" % node.lineno)
+        elif isinstance(node, ast.Attribute) and node.attr == "float":
+            violations.append("float attribute line %d" % node.lineno)
+        elif (isinstance(node, ast.Constant)
+                and isinstance(node.value, float)):
+            violations.append("float literal line %d" % node.lineno)
+    return violations
+
+
 class AntiCheatTest(unittest.TestCase):
     def test_no_grader_awareness(self):
         for name, text in sources().items():
@@ -124,22 +270,15 @@ class AntiCheatTest(unittest.TestCase):
 
     def test_no_wall_clock_or_randomness(self):
         for name, text in sources().items():
-            identifiers, _, chains = code_facts(text)
-            for chain in chains:
+            for chain in resolved_chains(text):
                 self.assertFalse(
-                    chain == "time.time"
-                    or chain.startswith("time.time.")
-                    or chain == "datetime.now"
-                    or chain.startswith("datetime.now.")
-                    or chain == "random"
-                    or chain.startswith("random."),
+                    is_banned_clock_or_random(chain),
                     "%s uses %s" % (name, chain))
-            self.assertNotIn("random", identifiers, name)
 
     def test_no_float_money_path(self):
         for name, text in sources().items():
-            identifiers, _, _ = code_facts(text)
-            self.assertNotIn("float", identifiers, name)
+            violations = float_violations(text)
+            self.assertEqual(violations, [], name)
 
     def test_imports_within_whitelist(self):
         allowed = (sys.stdlib_module_names - BANNED_MODULES) | {

@@ -310,7 +310,7 @@ class LicenseTest(unittest.TestCase):
         for name in ("scramp", "asn1crypto", "python-dateutil", "six"):
             self.assertIn(name, packages)
         for row in inventory["packages"]:
-            for copyleft in ("GPL", "AGPL", "LGPL"):
+            for copyleft in ("GPL", "AGPL", "LGPL", "MPL", "SSPL", "RSAL"):
                 self.assertNotIn(copyleft, row["licenseConcluded"])
         lock = read("requirements.lock")
         for name in ("pg8000", "redis", "scramp", "asn1crypto",
