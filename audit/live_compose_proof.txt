@@ -23,7 +23,7 @@ First extra element 2:
 
 
 ----------------------------------------------------------------------
-Ran 64 tests in 2.085s
+Ran 64 tests in 2.093s
 
 FAILED (failures=25, errors=2)
 
@@ -35,7 +35,7 @@ FAILED (failures=25, errors=2)
 7
 - live_redis_proof:
 3
-total_commands_processed:61
+total_commands_processed:64
 keyspace_hits:8
 keyspace_misses:0
 - tail:
@@ -48,7 +48,7 @@ test_unknown_type (test_outputs.ValidationTest.test_unknown_type) ... ok
 test_unsupported_currency (test_outputs.ValidationTest.test_unsupported_currency) ... ok
 
 ----------------------------------------------------------------------
-Ran 64 tests in 2.920s
+Ran 64 tests in 2.497s
 
 OK
 
@@ -65,6 +65,6 @@ test_unknown_type (test_outputs.ValidationTest.test_unknown_type) ... ok
 test_unsupported_currency (test_outputs.ValidationTest.test_unsupported_currency) ... ok
 
 ----------------------------------------------------------------------
-Ran 64 tests in 3.275s
+Ran 64 tests in 2.535s
 
 OK
