@@ -1,12 +1,46 @@
 {
+  "check_exit_code": 0,
   "checkpoint": "checkpoints/m2",
-  "input_tokens_total": 2299,
+  "input_files": [
+    {
+      "bytes": 2885,
+      "path": "environment/app/idempotency_store.py",
+      "sha256": "b8c1bdb937cce882c7cdabf57e4b4df15edb9fbb1259f43f1546913f0f1aff75"
+    },
+    {
+      "bytes": 2668,
+      "path": "environment/app/watermark_window.py",
+      "sha256": "b28975bcfb0714e80c0305746c4ecd6ffb41b9e7b167a53830c3a4c14460f213"
+    },
+    {
+      "bytes": 4835,
+      "path": "environment/app/order_ledger_agg.py",
+      "sha256": "3ba0478416d93de1450dcb09a2cae708f91e4847f5cbf2bec0928e68d156c4d8"
+    },
+    {
+      "bytes": 2573,
+      "path": "environment/app/refund_reconciler.py",
+      "sha256": "cc7ec884d1f78cca76c8f990afa9f2e294969e405ef2f3043ff49f711e9db071"
+    },
+    {
+      "bytes": 13355,
+      "path": "solution/reference.patch",
+      "sha256": "58767d5268247f73f6bfd022e05bc295bb0ba0d1fee1458434303af535222455"
+    }
+  ],
   "milestone_id": "m2",
-  "output_tokens_total": 11,
-  "recorded_at": "2026-12-30T17:21:50Z",
-  "snapshot_sha256": "fad967104f44ce7924392abb51dfcee392117b70a54e1bc473b676f64544d7d3",
-  "status": "complete",
+  "recorded_at": "2026-12-31T10:43:09Z",
+  "snapshot_sha256": "c4514ea67bfd7c8b41727c056be6b3e5f220f4468c7c5a5680eb70456050b797",
   "summary": "reference dedupe, watermark and guard checks pass",
   "title": "Deduplication, watermark, ledger guards, refund reconciliation",
-  "wait_ms_total": 296
+  "trace_billing": {
+    "cached_input_tokens": 0,
+    "exit_code": 1,
+    "input_tokens": 18149,
+    "model": "gemini-4-carbon-low",
+    "output_tokens": 2455,
+    "timestamp": "2026-12-31T09:55:06Z",
+    "wait_ms": 21048
+  },
+  "wait_ms_total": 325
 }

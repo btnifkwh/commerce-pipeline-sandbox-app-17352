@@ -1,12 +1,46 @@
 {
+  "check_exit_code": 0,
   "checkpoint": "checkpoints/m4",
-  "input_tokens_total": 2752,
+  "input_files": [
+    {
+      "bytes": 9024,
+      "path": "audit/run_mutants.py",
+      "sha256": "098441b5e7d03e4caddf946da2197b525b091c47a34386ed02fddb3d71c82c8d"
+    },
+    {
+      "bytes": 5697,
+      "path": "audit/run_negative_controls.py",
+      "sha256": "cb80852e78cd5cfb785cb7dcab46714aee81b91d1e7e40e7caca6f8c7044a3db"
+    },
+    {
+      "bytes": 4006,
+      "path": "audit/mutation_report.json",
+      "sha256": "8564ade35b0f8c1103e2daa8b5c60097d1abcdd257e46bff180cb2491a9c458e"
+    },
+    {
+      "bytes": 217,
+      "path": "audit/negative_controls.txt",
+      "sha256": "e2ebb8ad253f1c3a65799ce4a54def05772d48b2183e31a0f499a2f4b0e9942f"
+    },
+    {
+      "bytes": 19994,
+      "path": "tests/test_outputs.py",
+      "sha256": "0ca46ef9922df30fe85a693721ce967dc32736cdb0f1f6e7c75daa0e633eb368"
+    }
+  ],
   "milestone_id": "m4",
-  "output_tokens_total": 7,
-  "recorded_at": "2026-12-30T17:21:51Z",
-  "snapshot_sha256": "ca06581e36fadc0acf233182722d4b07084e4b3596528f9ef193d236d3dd4fc0",
-  "status": "complete",
+  "recorded_at": "2026-12-31T10:43:09Z",
+  "snapshot_sha256": "a7e8c087205fc785c9aa2fb5f030d61227cc5627dc733edb13d150f0c4852e25",
   "summary": "mutation and negative control evidence passes",
   "title": "Dual solutions, mutation hardening, live integration, clean rebuild",
-  "wait_ms_total": 58
+  "trace_billing": {
+    "cached_input_tokens": 0,
+    "exit_code": 1,
+    "input_tokens": 22102,
+    "model": "gemini-4-carbon-low",
+    "output_tokens": 5574,
+    "timestamp": "2026-12-31T09:56:02Z",
+    "wait_ms": 44653
+  },
+  "wait_ms_total": 70
 }

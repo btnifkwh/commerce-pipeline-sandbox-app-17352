@@ -39,7 +39,7 @@ compose verify service runs. Local offline path:
 ## Layout
 
 - `task.yaml` and `instruction.md`: task contract and full specification.
-- `environment/app/`: 18 starting modules, 74149 bytes. Envelope,
+- `environment/app/`: 18 starting modules, 72609 bytes. Envelope,
   schema validation, amount codec, idempotency store, watermark
   window, order ledger, refund reconciler, dead letter queue,
   metrics exporter, backpressure runner, serialization, pipeline

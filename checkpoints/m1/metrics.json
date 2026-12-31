@@ -1,12 +1,46 @@
 {
+  "check_exit_code": 0,
   "checkpoint": "checkpoints/m1",
-  "input_tokens_total": 2908,
+  "input_files": [
+    {
+      "bytes": 3512,
+      "path": "environment/app/amount_codec.py",
+      "sha256": "a48670908181d9adeeb8abf1b2f6037e9ff560d9c59cc53c826fb1eb9b01c79f"
+    },
+    {
+      "bytes": 4025,
+      "path": "environment/app/event_envelope.py",
+      "sha256": "a8bcae1af5e6d170405732d515001e85f337253e32a19072a2798212530d5917"
+    },
+    {
+      "bytes": 3500,
+      "path": "environment/app/schema_validator.py",
+      "sha256": "9634ca575d7cfd46296c7eca71b85bc5fe216131420a40f3b800e34a719b4498"
+    },
+    {
+      "bytes": 2748,
+      "path": "environment/db/init/01_schema.sql",
+      "sha256": "0480eb806d1ca62f1b41c6cad8dbfe7925704fc3079083906c0ac2b0525f0873"
+    },
+    {
+      "bytes": 9818,
+      "path": "instruction.md",
+      "sha256": "9ddce5b609699bad2b1423335a7b64ed6814572cefa9ebf74487665456135812"
+    }
+  ],
   "milestone_id": "m1",
-  "output_tokens_total": 11,
-  "recorded_at": "2026-12-30T17:21:50Z",
-  "snapshot_sha256": "7a6dd6db305e93cad7abd94da9c9a1ea7074fe01fc38486ce005dcac3ac6be8e",
-  "status": "complete",
+  "recorded_at": "2026-12-31T10:43:09Z",
+  "snapshot_sha256": "b289220b12bcba9ac8408cd30f63d7b0ad6954fdea4924708b575b984c38eca3",
   "summary": "module surface, schema, container and license checks pass",
   "title": "Multi module envelope, validation, money codec, schema, fixtures",
-  "wait_ms_total": 226
+  "trace_billing": {
+    "cached_input_tokens": 0,
+    "exit_code": 1,
+    "input_tokens": 20221,
+    "model": "gemini-4-carbon-low",
+    "output_tokens": 4004,
+    "timestamp": "2026-12-31T09:54:33Z",
+    "wait_ms": 32893
+  },
+  "wait_ms_total": 266
 }

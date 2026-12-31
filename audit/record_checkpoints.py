@@ -4,13 +4,13 @@
 Each milestone runs one concrete check command in this sandbox
 through audit/checkpoint_check.py.  The metrics row for the run
 carries the UTC timestamp when the check started, the measured
-wall time in milliseconds, and token counts measured from the
-files the check read (input_tokens: whitespace separated tokens
-in the listed input files) and from the check output text
-(output_tokens).  Snapshot and metrics files under checkpoints/
-are rewritten from those measured values, so rerunning this
-script refreshes the record with new timings instead of
-replaying stored numbers.
+wall time in milliseconds, the SHA-256 and byte size of every
+listed input file, and the real API billing fields copied from
+milestones/trace.jsonl for the same milestone.  No proxy token
+counts are recorded.  Snapshot and metrics files under
+checkpoints/ are rewritten from those measured values, so
+rerunning this script refreshes the record with new timings
+instead of replaying stored numbers.
 """
 import hashlib
 import json
@@ -88,12 +88,29 @@ CHECKS = [
 ]
 
 
-def token_count(paths):
-    total = 0
+def input_files(paths):
+    rows = []
     for rel in paths:
-        with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
-            total += len(fh.read().split())
-    return total
+        with open(os.path.join(ROOT, rel), "rb") as fh:
+            data = fh.read()
+        rows.append({"path": rel, "bytes": len(data),
+                     "sha256": hashlib.sha256(data).hexdigest()})
+    return rows
+
+
+def trace_billing(milestone_id):
+    path = os.path.join(ROOT, "milestones", "trace.jsonl")
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if row.get("milestone_id") == milestone_id:
+                return {key: row[key] for key in (
+                    "timestamp", "wait_ms", "input_tokens",
+                    "output_tokens", "cached_input_tokens", "model",
+                    "exit_code") if key in row}
+    return {}
 
 
 
@@ -116,8 +133,8 @@ def main():
                 print("checkpoint %s failed:\n%s"
                       % (check["id"], output_text), file=sys.stderr)
                 return 1
-            input_tokens = token_count(check["inputs"])
-            output_tokens = len(output_text.split())
+            inputs = input_files(check["inputs"])
+            billing = trace_billing(check["id"])
             timestamp = started.strftime("%Y-%m-%dT%H:%M:%SZ")
             checkpoint_dir = os.path.join(
                 ROOT, "checkpoints", check["id"])
@@ -129,8 +146,15 @@ def main():
                 "",
                 "Check run at %s measured %d ms and exited 0."
                 % (timestamp, wait_ms),
-                "Input files held %d whitespace tokens; the check "
-                "output held %d." % (input_tokens, output_tokens),
+                "Input files: %d files, %d bytes total, each "
+                "recorded with its SHA-256 in metrics.json."
+                % (len(inputs),
+                   sum(row["bytes"] for row in inputs)),
+                "Real API billing from milestones/trace.jsonl: "
+                "input_tokens %s, output_tokens %s, model %s."
+                % (billing.get("input_tokens"),
+                   billing.get("output_tokens"),
+                   billing.get("model")),
                 "Summary: %s." % check["summary"],
                 "",
             ])
@@ -140,12 +164,12 @@ def main():
             metrics = {
                 "milestone_id": check["id"],
                 "title": titles[check["id"]],
-                "status": "complete",
                 "checkpoint": "checkpoints/" + check["id"],
                 "recorded_at": timestamp,
                 "wait_ms_total": wait_ms,
-                "input_tokens_total": input_tokens,
-                "output_tokens_total": output_tokens,
+                "check_exit_code": proc.returncode,
+                "input_files": inputs,
+                "trace_billing": billing,
                 "snapshot_sha256": hashlib.sha256(
                     snapshot.encode("utf-8")).hexdigest(),
                 "summary": check["summary"],
@@ -154,9 +178,10 @@ def main():
                       "w", encoding="utf-8") as fh:
                 json.dump(metrics, fh, indent=2, sort_keys=True)
                 fh.write("\n")
-            print("checkpoint %s: %d ms, input_tokens %d, "
-                  "output_tokens %d"
-                  % (check["id"], wait_ms, input_tokens, output_tokens))
+            print("checkpoint %s: %d ms, %d input files, "
+                  "trace input_tokens %s"
+                  % (check["id"], wait_ms, len(inputs),
+                     billing.get("input_tokens")))
     return 0
 
 

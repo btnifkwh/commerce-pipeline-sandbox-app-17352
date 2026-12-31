@@ -1,12 +1,56 @@
 {
+  "check_exit_code": 0,
   "checkpoint": "checkpoints/m3",
-  "input_tokens_total": 2949,
+  "input_files": [
+    {
+      "bytes": 3186,
+      "path": "environment/app/metrics_exporter.py",
+      "sha256": "d5d822ddac0629b3fd45675edc83f12c9eb45498136c10265abd0ad4a3ae4f59"
+    },
+    {
+      "bytes": 2501,
+      "path": "environment/app/serialization.py",
+      "sha256": "11b398958c6c6ef9a3b53d1998a7b68817ba3486a2c87913d5149dda2f97c290"
+    },
+    {
+      "bytes": 10830,
+      "path": "environment/app/pg_sink.py",
+      "sha256": "8a9976d9929236dab6f811a14789336cbeaea28641db430ca8008c1d175c877b"
+    },
+    {
+      "bytes": 6772,
+      "path": "environment/app/cache_store.py",
+      "sha256": "adb55fd99318ccd32998926343e3546d3954ac17a0946fe4c72ec7bd2ef42440"
+    },
+    {
+      "bytes": 6433,
+      "path": "environment/app/http_service.py",
+      "sha256": "955b8fad9c3123b15bccb9b6366ea07ea629201707e3a9636ea564769aedc27b"
+    },
+    {
+      "bytes": 499,
+      "path": "Dockerfile",
+      "sha256": "f67a147c3aed52c419c4182bae2112afbc9de9c23841de729aa329aa1cd99449"
+    },
+    {
+      "bytes": 2804,
+      "path": "docker-compose.yml",
+      "sha256": "45a942cf771d16fa4ce52579f149b4c1f11cd45b0b5dc529bdc94a76dc046ffd"
+    }
+  ],
   "milestone_id": "m3",
-  "output_tokens_total": 11,
-  "recorded_at": "2026-12-30T17:21:50Z",
-  "snapshot_sha256": "e9273c7c31082f5560aa16bf205d81c2f4587b9176346ac744eb58da32e670c4",
-  "status": "complete",
+  "recorded_at": "2026-12-31T10:43:09Z",
+  "snapshot_sha256": "b2521795a5bfc1bcb6ef285c9caf482991ef618dde48faad2e7edfbe9a48ec0a",
   "summary": "alternative summary, container, sink and cache checks pass",
   "title": "Daily aggregation, checksums, Postgres sink, Redis cache, HTTP service, container packaging",
-  "wait_ms_total": 275
+  "trace_billing": {
+    "cached_input_tokens": 0,
+    "exit_code": 1,
+    "input_tokens": 19304,
+    "model": "gemini-4-carbon-low",
+    "output_tokens": 4229,
+    "timestamp": "2026-12-31T09:55:27Z",
+    "wait_ms": 35245
+  },
+  "wait_ms_total": 319
 }

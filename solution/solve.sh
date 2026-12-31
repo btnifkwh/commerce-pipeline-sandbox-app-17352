@@ -28,11 +28,11 @@ if [ -d "$TARGET/app" ] && [ ! -d "$TARGET/environment/app" ]; then
     TARGET=$(dirname -- "$TARGET")
 fi
 if [ "${ALT:-0}" = "1" ]; then
-    python3 "$SCRIPT_ROOT/solution/apply_patch.py" \
+    python3 -B "$SCRIPT_ROOT/solution/apply_patch.py" \
         "$SCRIPT_ROOT/solution/alt_impl.patch" "$TARGET"
     echo "solve: alternative patch applied"
 else
-    python3 "$SCRIPT_ROOT/solution/apply_patch.py" \
+    python3 -B "$SCRIPT_ROOT/solution/apply_patch.py" \
         "$SCRIPT_ROOT/solution/reference.patch" "$TARGET"
     echo "solve: reference patch applied"
 fi

@@ -2,28 +2,36 @@
   "acyclic": true,
   "checkpoints": [
     {
+      "check_exit_code": 0,
       "checkpoint": "checkpoints/m1",
       "milestone_id": "m1",
-      "snapshot_sha256": "7a6dd6db305e93cad7abd94da9c9a1ea7074fe01fc38486ce005dcac3ac6be8e",
-      "status": "complete"
+      "snapshot_sha256": "b289220b12bcba9ac8408cd30f63d7b0ad6954fdea4924708b575b984c38eca3",
+      "trace_input_tokens": 20221,
+      "trace_output_tokens": 4004
     },
     {
+      "check_exit_code": 0,
       "checkpoint": "checkpoints/m2",
       "milestone_id": "m2",
-      "snapshot_sha256": "fad967104f44ce7924392abb51dfcee392117b70a54e1bc473b676f64544d7d3",
-      "status": "complete"
+      "snapshot_sha256": "c4514ea67bfd7c8b41727c056be6b3e5f220f4468c7c5a5680eb70456050b797",
+      "trace_input_tokens": 18149,
+      "trace_output_tokens": 2455
     },
     {
+      "check_exit_code": 0,
       "checkpoint": "checkpoints/m3",
       "milestone_id": "m3",
-      "snapshot_sha256": "e9273c7c31082f5560aa16bf205d81c2f4587b9176346ac744eb58da32e670c4",
-      "status": "complete"
+      "snapshot_sha256": "b2521795a5bfc1bcb6ef285c9caf482991ef618dde48faad2e7edfbe9a48ec0a",
+      "trace_input_tokens": 19304,
+      "trace_output_tokens": 4229
     },
     {
+      "check_exit_code": 0,
       "checkpoint": "checkpoints/m4",
       "milestone_id": "m4",
-      "snapshot_sha256": "ca06581e36fadc0acf233182722d4b07084e4b3596528f9ef193d236d3dd4fc0",
-      "status": "complete"
+      "snapshot_sha256": "a7e8c087205fc785c9aa2fb5f030d61227cc5627dc733edb13d150f0c4852e25",
+      "trace_input_tokens": 22102,
+      "trace_output_tokens": 5574
     }
   ],
   "edges": [

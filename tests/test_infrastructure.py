@@ -13,6 +13,7 @@ import ast
 import collections
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -69,21 +70,44 @@ class ModuleSurfaceTest(unittest.TestCase):
         self.assertLessEqual(repeated / len(lines), 0.20)
 
     def test_pipeline_imports_every_business_module(self):
-        with open(os.path.join(APP_DIR, "pipeline.py"),
-                  encoding="utf-8") as fh:
-            tree = ast.parse(fh.read())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level:
-                if node.module:
-                    imported.add(node.module.split(".")[0])
-                else:
-                    for alias in node.names:
-                        imported.add(alias.name.split(".")[0])
         business = {name[:-3] for name in app_modules()
                     if not name.startswith("__")}
-        orphans = business - imported - {"pipeline"}
-        self.assertEqual(orphans, set())
+
+        def imports_of(module):
+            path = os.path.join(APP_DIR, module + ".py")
+            with open(path, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            found = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        parts = alias.name.split(".")
+                        if parts[0] == "app" and len(parts) > 1:
+                            found.add(parts[1])
+                elif isinstance(node, ast.ImportFrom):
+                    if node.level:
+                        if node.module:
+                            found.add(node.module.split(".")[0])
+                        else:
+                            for alias in node.names:
+                                found.add(alias.name.split(".")[0])
+                    elif node.module:
+                        parts = node.module.split(".")
+                        if parts[0] == "app" and len(parts) > 1:
+                            found.add(parts[1])
+                        elif parts[0] == "app":
+                            for alias in node.names:
+                                found.add(alias.name.split(".")[0])
+            return found & business
+
+        reached, frontier = {"pipeline"}, ["pipeline"]
+        while frontier:
+            current = frontier.pop()
+            for target in imports_of(current):
+                if target not in reached:
+                    reached.add(target)
+                    frontier.append(target)
+        self.assertEqual(business - reached, set())
 
     def test_stage_modules_import_without_side_effects(self):
         import app.amount_codec
@@ -318,17 +342,45 @@ class PgSinkTest(unittest.TestCase):
         for sql, params in plan:
             self.assertNotIn("ord'quoted", sql)
             self.assertEqual(sql.count("%s"), len(params), sql)
-        order_sql, order_params = plan[0]
-        self.assertEqual(order_params[0], "ord'quoted")
-        self.assertIn("ON CONFLICT (order_id) DO UPDATE", order_sql)
-        self.assertIn("CASE WHEN", order_sql)
 
-    def test_daily_summary_net_is_captured_minus_refunded(self):
-        bucket = self._result()["daily_summary"][0]
-        sql, params = pg_sink.daily_summary_statement(bucket)
-        self.assertIn("EXCLUDED.captured_cents - EXCLUDED.refunded_cents",
-                      sql)
-        self.assertEqual(params[5], 1500)
+    def _events(self, captured, refunded):
+        events = [
+            {"event_id": "e1", "type": "order_created",
+             "order_id": "ord-replay",
+             "occurred_at": "2026-01-05T09:00:00Z",
+             "currency": "USD", "amount": captured},
+            {"event_id": "e2", "type": "payment_captured",
+             "order_id": "ord-replay",
+             "occurred_at": "2026-01-05T10:00:00Z",
+             "currency": "USD", "amount": captured},
+        ]
+        if refunded is not None:
+            events.append(
+                {"event_id": "e3", "type": "refund_issued",
+                 "order_id": "ord-replay",
+                 "occurred_at": "2026-01-05T11:00:00Z",
+                 "currency": "USD", "amount": refunded})
+        return run_pipeline(events)
+
+    def test_replay_is_monotonic_and_net_is_captured_minus_refunded(self):
+        newer = self._events("20.00", "5.00")
+        older = self._events("10.00", "5.00")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "replay.db")
+            pg_sink.replay_into_sqlite(newer, path)
+            pg_sink.replay_into_sqlite(older, path)
+            connection = sqlite3.connect(path)
+            try:
+                captured = connection.execute(
+                    "SELECT captured_cents FROM order_state "
+                    "WHERE order_id = ?", ("ord-replay",)).fetchone()[0]
+                row = connection.execute(
+                    "SELECT captured_cents, refunded_cents, net_cents "
+                    "FROM daily_summary").fetchone()
+            finally:
+                connection.close()
+        self.assertEqual(captured, 2000)
+        self.assertEqual(row[2], row[0] - row[1])
 
     def test_sqlite_replay_matches_result_shape(self):
         counts = pg_sink.replay_into_sqlite(self._result())

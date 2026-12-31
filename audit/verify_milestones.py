@@ -54,6 +54,13 @@ def main():
                 problems.append("%s depends on later milestone %s"
                                 % (row["id"], dep))
 
+    trace_rows = {}
+    with open(os.path.join(ROOT, "milestones", "trace.jsonl"),
+              encoding="utf-8") as fh:
+        for line in fh:
+            if line.strip():
+                entry = json.loads(line)
+                trace_rows[entry["milestone_id"]] = entry
     checkpoint_rows = []
     for row in milestones:
         checkpoint_dir = row["checkpoint"]
@@ -90,11 +97,23 @@ def main():
             digest = hashlib.sha256(fh.read()).hexdigest()
         if metrics["snapshot_sha256"] != digest:
             problems.append("%s snapshot hash mismatch" % row["id"])
+        for proxy in ("input_tokens_total", "output_tokens_total"):
+            if proxy in metrics:
+                problems.append("%s metrics carry proxy %s"
+                                % (row["id"], proxy))
+        billing = metrics.get("trace_billing", {})
+        trace_row = trace_rows.get(row["id"], {})
+        for key in ("input_tokens", "output_tokens"):
+            if billing.get(key) != trace_row.get(key):
+                problems.append("%s trace billing %s mismatch"
+                                % (row["id"], key))
         checkpoint_rows.append({
             "milestone_id": row["id"],
             "checkpoint": checkpoint_dir,
             "snapshot_sha256": digest,
-            "status": metrics["status"],
+            "check_exit_code": metrics.get("check_exit_code"),
+            "trace_input_tokens": billing.get("input_tokens"),
+            "trace_output_tokens": billing.get("output_tokens"),
         })
 
     report = {
