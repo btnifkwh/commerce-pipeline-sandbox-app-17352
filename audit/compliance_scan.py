@@ -182,12 +182,17 @@ def scan():
     with open(compose_path, encoding="utf-8") as fh:
         compose_text = fh.read()
     verify_section = compose_text.split("  verify:", 1)[-1]
+    api_section = compose_text.split(
+        "  api:", 1)[-1].split("  solve:", 1)[0]
+    api_source_mount = (
+        "./environment/app:/workspace/environment/app:ro"
+        in api_section)
     verify_state_sensitive = (
         'command: ["python3", "-B", "-m", "unittest", '
         '"discover", "-s", "tests", "-v"]' in verify_section
         and "verify_all" not in verify_section
         and 'REQUIRE_LIVE_INFRA: "1"' in verify_section)
-    ok = (verify_state_sensitive
+    ok = (verify_state_sensitive and api_source_mount
           and not third_party and not secret_hits and not banned_hits
           and not duplicates and not orphans and not spoiler_hits
           and not fake_hits and not trial_hits
@@ -217,6 +222,8 @@ def scan():
         "BSD-3-Clause (redis:7.2-alpine)",
         "compose_verify_state_sensitive: %s" % (
             "yes" if verify_state_sensitive else "no"),
+        "compose_api_source_mount: %s" % (
+            "yes" if api_source_mount else "no"),
         "copyleft_dependencies: none added by this package",
         "compliance_scan: %s" % ("PASS" if ok else "FAIL"),
     ]

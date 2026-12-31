@@ -224,6 +224,9 @@ class ContainerTest(unittest.TestCase):
             self.assertIn(expected, text)
         self.assertNotIn("network_mode: none", text)
         self.assertNotIn("network_mode: \"none\"", text)
+        api = text.split("  api:", 1)[1].split("  solve:", 1)[0]
+        self.assertIn(
+            "./environment/app:/workspace/environment/app:ro", api)
         solve = text.split("  solve:", 1)[1].split("  verify:", 1)[0]
         for banned in ("tests", "solution", "audit", "checkpoints"):
             self.assertNotIn(banned, solve)
