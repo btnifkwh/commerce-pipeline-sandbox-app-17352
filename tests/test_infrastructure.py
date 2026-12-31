@@ -231,6 +231,10 @@ class ContainerTest(unittest.TestCase):
         self.assertIn("db:", verify)
         self.assertIn("cache:", verify)
         self.assertIn("api:", verify)
+        self.assertIn(
+            'command: ["python3", "-B", "-m", "unittest", '
+            '"discover", "-s", "tests", "-v"]', verify)
+        self.assertNotIn("verify_all", verify)
 
 
 class SchemaTest(unittest.TestCase):

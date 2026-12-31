@@ -5,7 +5,9 @@ Scans every delivered file for unlisted third party imports,
 secret assignments, banned punctuation, duplicate files, orphan
 business modules, spoiler wording in the starting source, fake
 driver wording in the contract documents, leftover trial
-artifacts, and reference versus alternative patch similarity.
+artifacts, reference versus alternative patch similarity, and
+that the compose verify service judges the mounted workspace
+state directly instead of the offline full matrix script.
 
 Usage:
   python3 audit/compliance_scan.py [--out-dir DIR] [--check]
@@ -176,7 +178,17 @@ def scan():
             alternative = fh.read()
         similarity = SequenceMatcher(None, reference,
                                      alternative).ratio()
-    ok = (not third_party and not secret_hits and not banned_hits
+    compose_path = os.path.join(ROOT, "docker-compose.yml")
+    with open(compose_path, encoding="utf-8") as fh:
+        compose_text = fh.read()
+    verify_section = compose_text.split("  verify:", 1)[-1]
+    verify_state_sensitive = (
+        'command: ["python3", "-B", "-m", "unittest", '
+        '"discover", "-s", "tests", "-v"]' in verify_section
+        and "verify_all" not in verify_section
+        and 'REQUIRE_LIVE_INFRA: "1"' in verify_section)
+    ok = (verify_state_sensitive
+          and not third_party and not secret_hits and not banned_hits
           and not duplicates and not orphans and not spoiler_hits
           and not fake_hits and not trial_hits
           and len(src_names) >= 14 and src_bytes >= 55000
@@ -203,6 +215,8 @@ def scan():
         "Apache-2.0 AND BSD-3-Clause (python-dateutil), MIT (six), "
         "PSF-2.0 (Python 3.12.7), PostgreSQL (postgres:16.4-alpine), "
         "BSD-3-Clause (redis:7.2-alpine)",
+        "compose_verify_state_sensitive: %s" % (
+            "yes" if verify_state_sensitive else "no"),
         "copyleft_dependencies: none added by this package",
         "compliance_scan: %s" % ("PASS" if ok else "FAIL"),
     ]

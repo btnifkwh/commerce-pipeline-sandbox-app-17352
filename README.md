@@ -23,8 +23,15 @@ network, and teardown removes everything:
     docker compose down -v --remove-orphans
 
 The verify service waits for the database, cache and API
-healthchecks, then runs the full suite including live
-integration checks against all three. Local offline path:
+healthchecks, then runs the full test suite directly against
+the mounted workspace, including live integration checks
+against all three. It is state sensitive by design: on the
+untouched baseline it exits nonzero, and only a workspace
+fixed by the reference or alternative patch exits zero.
+The offline full matrix self check, which stages throwaway
+copies for the baseline, reference, alternative, negative
+control and mutant runs, is separate and is not what the
+compose verify service runs. Local offline path:
 
     sh audit/verify_all.sh
     sha256sum -c audit/SHA256SUMS
